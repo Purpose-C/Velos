@@ -56,8 +56,7 @@ cp "$APP/Contents/Info.plist" "$SETTINGS_APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $SETTINGS_ID" \
   -c "Set :CFBundleExecutable VelosSettings" \
   -c "Set :CFBundleName VelosSettings" \
-  -c "Set :CFBundleDisplayName VelosSettings" \
-  -c "Delete :CFBundleDocumentTypes" "$SETTINGS_APP/Contents/Info.plist"   # 「打开方式」里只出现 Velos，不出现 VelosSettings
+  -c "Set :CFBundleDisplayName VelosSettings" "$SETTINGS_APP/Contents/Info.plist"
 # VelosSettings 只带小图标（活动监视器里显示 16–32 像素就够，省下 1.7 MB）；
 # 大图标（权限引导里的）启动时从 Velos.app 读，见 SettingsProcessController
 ICON_TMP="$(mktemp -d)"

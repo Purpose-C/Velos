@@ -1,7 +1,7 @@
 import AVFoundation
 import SwiftUI
 
-/// 通用：启动、声音、删除文件、更新、权限（保存位置在「截图」「录屏」里）
+/// 通用：启动、声音、更新、权限（保存位置在「截图」「录屏」里）
 struct GeneralSettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var permissions = PermissionManager.shared
@@ -25,11 +25,6 @@ struct GeneralSettingsView: View {
 
             SettingsSection(title: "操作") {
                 SwitchRow(title: "提示音", isOn: $prefs.soundEffects)
-                // 删除录屏、删除存好的截图（晾衣绳卡片上的删除、录屏缩略图上的删除）都按这个来
-                SettingsRow(title: "删除文件") {
-                    GlassSegmented(options: [(false, "放入废纸篓"), (true, "永久删除")],
-                                  selection: $prefs.recordingDeleteForever, segmentWidth: 84)
-                }
             }
 
             SettingsSection(title: "更新") {

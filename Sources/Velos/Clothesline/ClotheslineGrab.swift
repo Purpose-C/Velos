@@ -13,7 +13,7 @@ import SwiftUI
 /// - 鼠标停在卡片上按空格：快速查看（按住看、松开关；点按一直开着，再点按关上）
 /// - 拖进 App、访达、桌面：放下了，它就从绳上走了、挂在那边；没地方接收就飞回绳上。选中几张时一起拖走
 /// - 拖到废纸篓、点右上角 ✕：取下
-/// - 右键：只放不开菜单做不到的——打开、共享、保存到文件、钉到屏幕、在访达中显示、导出 GIF、删除文件、全部取下
+/// - 右键：只放不开菜单做不到的——打开、共享、保存到文件、在访达中显示、钉到屏幕、全部取下
 struct ClotheslineGrabArea: NSViewRepresentable {
     let item: ClotheslineItem
     let model: ClotheslineModel
@@ -72,8 +72,7 @@ struct ClotheslineGrabArea: NSViewRepresentable {
                 menu.addItem(header)
                 menu.addItem(.separator())
             }
-            let anyRecording = targets.contains(where: \.isLinked)
-            // 存在电脑上的（截图存过文件；录屏、GIF 本来就是）
+            // 存成过文件的有几张
             let savedCount = targets.filter { model.savedIDs.contains($0.id) }.count
             // 不开菜单就能做的不放这里：复制（单击）、快速查看（空格）、钉在绳上（左上图钉）、取下（✕、Delete）、撤销取下（⌘Z）
             menu.addItem(ClosureMenuItem("打开") { model.open(id) })
@@ -81,24 +80,10 @@ struct ClotheslineGrabArea: NSViewRepresentable {
             share.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
             menu.addItem(share)
             menu.addItem(.separator())
-            if !anyRecording {
-                if savedCount < count { menu.addItem(ClosureMenuItem("保存到文件") { model.save(id) }) }
-                menu.addItem(ClosureMenuItem("钉到屏幕") { model.pinToScreen(id) })
-            }
-            // 只有真的存在电脑上的才能在访达里找到：截图要先「保存到文件」，录屏、GIF 本来就是文件
-            if savedCount > 0 {
-                menu.addItem(ClosureMenuItem("在访达中显示") { model.reveal(id) })
-            }
-            if count == 1, targets.first?.isRecording == true {
-                menu.addItem(ClosureMenuItem("导出为 GIF") { model.exportGIF(id) })
-            }
+            if savedCount < count { menu.addItem(ClosureMenuItem("保存到文件") { model.save(id) }) }
+            if savedCount > 0 { menu.addItem(ClosureMenuItem("在访达中显示") { model.reveal(id) }) }
+            menu.addItem(ClosureMenuItem("钉到屏幕") { model.pinToScreen(id) })
             menu.addItem(.separator())
-            if savedCount > 0 {
-                // 「取下」不删存好的文件，这一项才把文件本身删掉（录屏、GIF 本身；截图存在截图文件夹的那张）
-                menu.addItem(ClosureMenuItem(savedCount == count ? RecordingFiles.actionTitle : "把其中存好的文件" + RecordingFiles.actionTitle) {
-                    model.trashOriginal(id)
-                })
-            }
             menu.addItem(ClosureMenuItem("全部取下") { model.removeAll() })
             return menu
         }
@@ -316,7 +301,7 @@ final class ClosureMenuItem: NSMenuItem {
 }
 
 /// 卡片上的按钮（鼠标停在卡片上时出现）：左上 钉在绳上，右上 ✕ 取下。
-/// 其他操作（存文件、在访达中显示、导出 GIF、删除文件……）都在右键菜单里；单击卡片就是复制
+/// 其他操作（存文件、在访达中显示……）都在右键菜单里；单击卡片就是复制
 enum CardButton: CaseIterable {
     case pinOnLine, remove
 

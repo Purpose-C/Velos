@@ -12,10 +12,9 @@ import SwiftUI
 /// 怎么放下来：
 /// - 按住 ⌥ 把鼠标移到屏幕最上面（全屏 App 里也行；设置里可以关）
 /// - 快捷键（默认 ⌥F）或菜单「晾衣绳」：放下 / 收起
-/// - 按住一张图片（访达、浏览器里的）往屏幕顶上拖：绳子下来接，松手就挂上
 /// 怎么收起：鼠标离开绳子 1 秒（刚在绳上做完一件事是 4 秒，好接着拖下一张）；点绳子外面任何地方（包括菜单栏）；再按一次快捷键。
 ///
-/// 怎么知道鼠标在哪：用「只听的事件分接」（CGEventTap，listenOnly）。系统每次鼠标移动、按下、拖动都抄送一份过来，
+/// 怎么知道鼠标在哪：用「只听的事件分接」（CGEventTap，listenOnly）。系统每次鼠标移动、拖动都抄送一份过来，
 /// 不管鼠标在哪个 App、菜单栏还是全屏 App 上；只听不改，不影响任何 App 收到的事件。
 /// 鼠标不动时什么都收不到，CPU 为 0。（以前用的 NSEvent 全局监听只在鼠标下的 App 要移动事件时才收得到，
 /// 鼠标在菜单栏、很多 App 上时根本不知道，所以「移到上面不灵敏」。）
@@ -31,9 +30,6 @@ final class ClotheslineController {
     /// 用快捷键或菜单放下来的：鼠标还没进过绳子时不因为「鼠标不在绳子上」收起
     private var openedOnPurpose = false
     private var pointerWasInside = false
-    /// 「最近截图」有几张（只在变化时读一次文件夹）：空绳子不因为鼠标碰顶部而放下来
-    private var historyCount = 0
-
     private var moveMonitors: [Any] = []
     private var clickMonitors: [Any] = []
     /// 只听的事件分接（拿不到时退回 NSEvent 全局监听）
@@ -48,10 +44,10 @@ final class ClotheslineController {
     private var historyObserver: NSObjectProtocol?
 
     /// 鼠标离开多久收起
-    static let retractDelay: TimeInterval = 1.0
+    nonisolated static let retractDelay: TimeInterval = 1.0
     /// 刚在绳上做完一件事（拖走一张、用完右键菜单 / 共享 / 快速查看、按 Delete 取下）：鼠标多半在别处，
     /// 多等一会儿好接着拖下一张；到点还没回来就收起
-    static let lingerDelay: TimeInterval = 4.0
+    nonisolated static let lingerDelay: TimeInterval = 4.0
 
     private init() {}
 
@@ -73,8 +69,7 @@ final class ClotheslineController {
     }
 
     func start() {
-        // Velos 没开着时在访达里删掉的：悄悄拿掉（开着时删的才放下绳子给你看）
-        ScreenshotHistory.shared.pruneDeletedFiles(notify: false)
+        ScreenshotHistory.removeLegacyLinks()
         ClotheslineQuickLook.shared.cardFrame = { [weak self] entry in self?.photoFrame(of: entry) }
         ClotheslineQuickLook.shared.cardImage = { [weak self] entry in self?.model.items.first { $0.id == entry.url }?.thumb }
         let prefs = Preferences.shared
@@ -86,7 +81,6 @@ final class ClotheslineController {
                     guard let self else { return }
                     if !enabled, self.isRevealed { self.hide() }
                     self.updateMonitoring()
-                    self.refreshFileWatch()
                 }
             }
             .store(in: &observers)
@@ -98,20 +92,6 @@ final class ClotheslineController {
                 ClotheslineController.shared.historyChanged()
             }
         }
-        // 照片大小、保留数量改了：重新排一遍（绳子放下来时立刻看到变化）
-        Publishers.CombineLatest(prefs.$clotheslineSize, prefs.$clotheslineKeep)
-            .removeDuplicates { $0 == $1 }
-            .dropFirst()
-            .sink { [weak self] _, _ in DispatchQueue.main.async { self?.layoutChanged() } }
-            .store(in: &observers)
-        // 接收剪贴板图片（默认关）：开着晾衣绳、保留最近截图、勾了这一项才定时看剪贴板
-        Publishers.CombineLatest(prefs.$clotheslineEnabled, prefs.$clotheslineClipboard)
-            .removeDuplicates { $0 == $1 }
-            .sink { enabled, clipboard in
-                DispatchQueue.main.async { ClipboardWatcher.shared.setRunning(enabled && clipboard) }
-            }
-            .store(in: &observers)
-        historyCount = ScreenshotHistory.entries().count
         updateMonitoring()
         watchSpaces()
         showIntroIfNeeded()
@@ -147,7 +127,6 @@ final class ClotheslineController {
         old.contentView = NSView()
         old.orderOut(nil)
         let fresh = ClotheslinePanel(content: content ?? NSView())
-        fresh.onScroll = old.onScroll
         fresh.setFrame(old.frame, display: false)
         fresh.ignoresMouseEvents = old.ignoresMouseEvents
         panel = fresh
@@ -172,9 +151,8 @@ final class ClotheslineController {
             try? await Task.sleep(for: .seconds(3))   // 等 Velos 启动完
             guard let self, self.isEnabled, !self.isRevealed else { return }
             AppIdentity.defaults.set(true, forKey: Self.introKey)
-            let key = ClotheslineModifier.current.symbol
             let hotkey = Preferences.shared.clotheslineHotkey.displayString
-            self.model.coachingText = "按住 \(key) 推到屏幕顶，或按 \(hotkey)"
+            self.model.coachingText = "按住 ⌥ 推到屏幕顶，或按 \(hotkey)"
             self.reveal(on: Self.screenUnderPointer(), onPurpose: true)
             Log.capture.notice("晾衣绳：第一次使用，放下来介绍一下")
             try? await Task.sleep(for: .seconds(9))
@@ -184,27 +162,12 @@ final class ClotheslineController {
         }
     }
 
-    /// 大小或保留数量改了：重新算一次放得下几张；放下来时换成新大小的面板
-    private func layoutChanged() {
-        guard isRevealed, let panel, let screen = panel.screen else { return }
-        updateCapacity(for: screen)
-        panel.place(on: screen)
-        model.unload()
-        model.reload()
-        model.revealed = true
-    }
-
-    /// 一次放得下几张，最多挂几张（保留数量设成 25 / 50 / 100 时多出来的滚动着看）
+    /// 屏幕多宽就挂几张
     private func updateCapacity(for screen: NSScreen) {
-        let fits = ClotheslineLayout.capacity(width: screen.visibleFrame.width)
-        model.visibleCount = fits
-        model.maxItems = max(fits, ClotheslineLayout.keep)
+        model.visibleCount = ClotheslineLayout.capacity(width: screen.visibleFrame.width)
     }
 
     var isEnabled: Bool { Preferences.shared.clotheslineEnabled }
-
-    /// 导出 GIF 的进度（从后台报上来）
-    func gifProgressChanged(_ id: URL, _ fraction: Double) { model.updateGIFProgress(id, fraction) }
 
     /// 绳子放下来时面板的窗口编号：截图、录屏时不排除它（绳子是屏幕上的内容）
     var windowNumber: CGWindowID? {
@@ -221,28 +184,23 @@ final class ClotheslineController {
     private var peekUntil = Date.distantPast
     private var peekTimer: Timer?
 
-    /// 截图、录屏完成：在后台写进「最近截图」，写好后绳子放下来，新的一张挂在最右边。
+    /// 截图完成：在后台写进「最近截图」，写好后绳子放下来，新的一张挂在最右边。
     /// - Parameters:
-    ///   - rect: 截图的位置（录屏是录的那块屏幕）
+    ///   - rect: 截图的位置
     ///   - image: 截下来的图：马上在原位「咔嚓」一下被拎起来，等绳子放下来后飞到它在绳上的位置
-    ///   - flies: 要不要飞（录屏没有现成的图：等第一帧的缩略图写好，再从录的那块区域原位飞）
-    func showNextCapture(near rect: CGRect, image: CGImage? = nil, flies: Bool = false) {
+    func showNextCapture(near rect: CGRect, image: CGImage) {
         pendingPeekScreen = NSScreen.screen(containing: CGPoint(x: rect.midX, y: rect.midY)) ?? Self.screenUnderPointer()
-        guard image != nil || flies else { return }
         // 挂上就「叮」：紧跟在截图的「咔嚓」后面（和 Tendedero 的网站一样）
         SoundEffects.play(.hang)
-        if let image, let flight = ClotheslineFlight(image: image, from: rect) {
-            // 每一张截图排一个队：连着截好几张时，每张都有自己飞的那一下，不会互相顶掉（以前后一张会把前一张顶掉，前一张就停在屏幕上了）
-            waitingFlights.append(flight)
-            flight.show()
-            // 等了 4 秒还没写进去（例如写文件失败）：这一张原地淡掉
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak flight] in
-                guard let self, let flight, let index = self.waitingFlights.firstIndex(where: { $0 === flight }) else { return }
-                self.waitingFlights.remove(at: index)
-                flight.fadeAway()
-            }
-        } else if flies {
-            waitingRecordings.append(rect)
+        guard let flight = ClotheslineFlight(image: image, from: rect) else { return }
+        // 每一张截图排一个队：连着截好几张时，每张都有自己飞的那一下，不会互相顶掉
+        waitingFlights.append(flight)
+        flight.show()
+        // 等了 4 秒还没写进去（例如写文件失败）：这一张原地淡掉
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self, weak flight] in
+            guard let self, let flight, let index = self.waitingFlights.firstIndex(where: { $0 === flight }) else { return }
+            self.waitingFlights.remove(at: index)
+            flight.fadeAway()
         }
     }
 
@@ -253,29 +211,19 @@ final class ClotheslineController {
 
     /// 已经咔嚓拎起来、等着飞的截图（按截的先后）
     private var waitingFlights: [ClotheslineFlight] = []
-    /// 等着飞的录屏：录的那块区域（第一帧写好了才有图，到时从这里起飞）
-    private var waitingRecordings: [CGRect] = []
 
     /// 新卡片已经在绳上（藏着）：飞过去，落下后真卡片出现
-    /// - Parameters:
-    ///   - region: 录屏录的那块区域（截图用不上：截图的图在截的时候就已经在原位了）
-    ///   - attempts: 卡片还没排好（量不到位置）时再等一帧，最多等几次
-    private func fly(_ flight: ClotheslineFlight?, recordedIn region: CGRect = .zero, to id: URL, attempts: Int = 8) {
+    /// - Parameter attempts: 卡片还没排好（量不到位置）时再等一帧，最多等几次
+    private func fly(_ flight: ClotheslineFlight, to id: URL, attempts: Int = 8) {
         guard let item = model.items.first(where: { $0.id == id }), let target = cardFrame(of: item.entry) else {
             if attempts > 0, isRevealed {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
-                    self?.fly(flight, recordedIn: region, to: id, attempts: attempts - 1)
+                    self?.fly(flight, to: id, attempts: attempts - 1)
                 }
                 return
             }
             // 卡片没排出来（例如绳子已经收起）：原地淡掉
-            flight?.fadeAway()
-            if model.flyingID == id { model.flyingID = nil }
-            return
-        }
-        // 录屏没取出画面时的退路：现在才有第一帧，从录的那块区域出来（不知道区域时从屏幕中间）
-        guard let flight = flight ?? item.thumb.cgImage(forProposedRect: nil, context: nil, hints: nil)
-                .flatMap({ ClotheslineFlight(image: $0, from: region) }) else {
+            flight.fadeAway()
             if model.flyingID == id { model.flyingID = nil }
             return
         }
@@ -339,7 +287,7 @@ final class ClotheslineController {
     /// 用 ⌘ / ⇧ 选中了几张（选好了要去别的窗口拖、要一起操作）。这时点绳子外面或按 ⌥F 收起
     private var isBusy: Bool {
         ClotheslineGrabView.isDragging || ClotheslineGrabView.isShowingMenu || model.pressedID != nil
-            || ClotheslineQuickLook.shared.isOpen || !model.selectedIDs.isEmpty || carrying || model.catching
+            || ClotheslineQuickLook.shared.isOpen || !model.selectedIDs.isEmpty
     }
 
     private var isPeeking: Bool { Date() < peekUntil && !pointerWasInside }
@@ -379,7 +327,7 @@ final class ClotheslineController {
         installClickMonitors()
         updateMonitoring()
         SoundEffects.warmUp()   // 绳上的操作会响：先把音频通道打开
-        Log.capture.notice("晾衣绳：放下来（\(onPurpose ? "快捷键或菜单" : "按住 ⌥ 移到最上面或拖图片过来", privacy: .public)），\(self.model.items.count) 张")
+        Log.capture.notice("晾衣绳：放下来（\(onPurpose ? "快捷键或菜单" : "按住 ⌥ 移到最上面，或刚截了图", privacy: .public)），\(self.model.items.count) 张")
     }
 
     /// 在绳上做完一件事：多等几秒再收（期间鼠标回到绳子上就不收，再离开时照常收起）
@@ -427,99 +375,34 @@ final class ClotheslineController {
         host.sizingOptions = []
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
-        // 绳子下面垫一层能接收拖放的：拖着图片过来，松手就挂上
-        let surface = ClotheslineDropSurface(frame: .zero)
-        host.autoresizingMask = [.width, .height]
-        surface.addSubview(host)
-        surface.onDrop = { items in ClotheslineIntake.hang(items) }
-        surface.onDragChange = { [weak self] inside in self?.model.catching = inside }
-        let panel = ClotheslinePanel(content: surface)
-        host.frame = surface.bounds
-        // 双指左右滑、滚轮：保留数量多于放得下时往左看更早的
-        panel.onScroll = { [weak self] event in
-            let delta = abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
-            self?.model.scroll(by: event.hasPreciseScrollingDeltas ? delta : delta * 12)
-        }
+        let panel = ClotheslinePanel(content: host)
         self.panel = panel
         return panel
     }
 
-    // MARK: - 在访达里删了文件：绳子先下来，再当着你的面把那张拿掉
-
-    /// 一直看着存好的截图、录屏所在的文件夹（绳子收着时也看）：系统有变化时来叫，平时不占资源
-    private lazy var fileWatcher = FolderWatcher { ClotheslineController.shared.filesChanged() }
-    private var removingDeleted = false
-
-    /// 存好的文件在哪些文件夹：变了就换着看；关掉晾衣绳时不看
-    /// - Parameter entries: 刚读好的「最近截图」（不传就现读一遍）
-    func refreshFileWatch(entries: [ScreenshotHistory.Entry]? = nil) {
-        guard isEnabled else { return fileWatcher.stop() }
-        let files = ScreenshotHistory.shared.savedFiles(for: entries ?? ScreenshotHistory.entries())
-        fileWatcher.watch(files.values.map { $0.deletingLastPathComponent().path })
-    }
-
-    /// 看着的文件夹有变化：有存好的文件被删了，就放下绳子，等它滑下来再把那几张拿掉（拿掉时有缩小淡出的动画）
-    private func filesChanged() {
-        guard isEnabled, !removingDeleted else { return }
-        let gone = ScreenshotHistory.shared.deletedEntries()
-        guard !gone.isEmpty else { return }
-        removingDeleted = true
-        let wasRevealed = isRevealed
-        if wasRevealed {
-            peekUntil = max(peekUntil, Date().addingTimeInterval(Self.peekDuration))
-        } else {
-            peek(on: Self.screenUnderPointer())
-        }
-        // 绳子滑下来、卡片都挂好（约 0.6 秒）后再拿掉，你能看清是哪一张走了
-        DispatchQueue.main.asyncAfter(deadline: .now() + (wasRevealed ? 0.1 : 0.7)) { [weak self] in
-            self?.removingDeleted = false
-            // 文件不在了的卡片悄悄掉下去，不响（和 Tendedero 一样）：删的那一下访达自己已经响过了
-            ScreenshotHistory.shared.pruneDeletedFiles()
-        }
-    }
-
     private func historyChanged() {
-        let entries = ScreenshotHistory.entries()
-        refreshFileWatch(entries: entries)   // 新存的文件可能在新的文件夹里
-        historyCount = entries.count
-        // 有一张要飞过来：先把它在绳上的卡片藏起来，再读一遍、放下绳子（这样它从头到尾都不会先露一下）
-        // 先到先飞：截图按截的先后；没有在等的截图时才是录屏
-        var flyingID: URL?
-        var nextFlight: ClotheslineFlight?
-        var recordingRegion = CGRect.zero
-        var flies = false
-        if pendingPeekScreen != nil {
-            if !waitingFlights.isEmpty {
-                nextFlight = waitingFlights.removeFirst()
-                flies = true
-            } else if !waitingRecordings.isEmpty {
-                recordingRegion = waitingRecordings.removeFirst()
-                flies = true
-            }
-        }
-        if flies {
-            flyingID = entries.first { !$0.pinned }?.url
-            model.flyingID = flyingID
-        }
+        // 有一张要飞过来：先把它在绳上的卡片藏起来，再读一遍、放下绳子（这样它从头到尾都不会先露一下）。
+        // 先截的先飞
+        let flight = waitingFlights.isEmpty ? nil : waitingFlights.removeFirst()
+        let flyingID = flight == nil ? nil : ScreenshotHistory.entries().first { !$0.pinned }?.url
+        if let flyingID { model.flyingID = flyingID }
         if isRevealed { model.reload() }
-        updateMonitoring()
-        if let screen = pendingPeekScreen {
-            pendingPeekScreen = nil
-            peek(on: screen)
-            // 剪贴板、访达挂上来的（不飞）：挂上就「叮」一声；飞的在截完时已经响过
-            if flyingID == nil && nextFlight == nil { SoundEffects.play(.hang) }
-            if let flyingID {
-                // 绳子开始放下来、新卡片一排好就飞（和网站一样，只等一帧）
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.fly(nextFlight, recordedIn: recordingRegion, to: flyingID) }
-            } else {
-                nextFlight?.fadeAway()   // 没有新卡片可落（不该发生）：原地淡掉
-            }
+        guard let screen = pendingPeekScreen else { return }
+        // 连着截了几张、后面的还没写好：留着，等它们写好时接着放
+        if waitingFlights.isEmpty { pendingPeekScreen = nil }
+        peek(on: screen)
+        guard let flight else { return }
+        if let flyingID {
+            // 绳子开始放下来、新卡片一排好就飞（和网站一样，只等一帧）
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.fly(flight, to: flyingID) }
+        } else {
+            flight.fadeAway()   // 没有新卡片可落（不该发生）：原地淡掉
         }
     }
 
     // MARK: - 鼠标（只靠系统通知，不轮询）
 
-    /// 开着晾衣绳就听鼠标（移动、按下、拖动）：按住 ⌥ 移到顶部、拖着图片到顶部都要知道。关掉晾衣绳就整个撤掉
+    /// 开着晾衣绳就听鼠标（移动、拖动）：要知道有没有按住 ⌥ 移到顶部、有没有离开绳子。关掉晾衣绳就整个撤掉
     private func updateMonitoring() {
         let wanted = isRevealed || isEnabled
         if wanted, eventTap == nil, moveMonitors.isEmpty {
@@ -530,7 +413,7 @@ final class ClotheslineController {
     }
 
     private func startListening() {
-        let types: [CGEventType] = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+        let types: [CGEventType] = [.mouseMoved, .leftMouseDragged]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
         // 只听（listenOnly）：不修改、不拦截任何事件。只听鼠标不听键盘，不需要「输入监控」权限
         let callback: CGEventTapCallBack = { _, type, event, _ in
@@ -539,7 +422,7 @@ final class ClotheslineController {
             } else {
                 let flags = event.flags
                 MainActor.assumeIsolated {
-                    ClotheslineController.shared.mouseEvent(type, option: ClotheslineModifier.current.isHeld(in: flags))
+                    ClotheslineController.shared.pointerMoved(to: NSEvent.mouseLocation, option: flags.contains(.maskAlternate))
                 }
             }
             return Unmanaged.passUnretained(event)
@@ -556,17 +439,11 @@ final class ClotheslineController {
         }
         // 拿不到事件分接（极少见）：退回 NSEvent 全局监听（鼠标在有些地方时收不到）
         Log.capture.error("晾衣绳：事件分接不可用，改用 NSEvent 监听")
-        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
         let handler: (NSEvent) -> Void = { event in
-            let type: CGEventType = switch event.type {
-            case .leftMouseDown: .leftMouseDown
-            case .leftMouseUp: .leftMouseUp
-            case .leftMouseDragged: .leftMouseDragged
-            default: .mouseMoved
-            }
             let flags = event.modifierFlags
             MainActor.assumeIsolated {
-                ClotheslineController.shared.mouseEvent(type, option: flags.contains(ClotheslineModifier.current.flag))
+                ClotheslineController.shared.pointerMoved(to: NSEvent.mouseLocation, option: flags.contains(.option))
             }
         }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: handler) { moveMonitors.append(global) }
@@ -593,92 +470,10 @@ final class ClotheslineController {
         if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
     }
 
-    private func mouseEvent(_ type: CGEventType, option: Bool) {
-        let point = NSEvent.mouseLocation
-        switch type {
-        case .leftMouseDown:
-            pressStarted()
-        case .leftMouseUp:
-            if pressSince != nil { pressEnded() }
-        case .leftMouseDragged:
-            if pressSince != nil { carryTick() }
-            pointerMoved(to: point, option: option)
-        default:
-            pointerMoved(to: point, option: option)
-        }
-    }
-
-    // MARK: - 拖着图片到屏幕顶部（移植自 Picline 的 carrying）
-
-    /// 按下鼠标键的时刻、之后移动了多远、拖放剪贴板当时的计数（变了才说明开始拖东西了）
-    private var pressSince: Date?
-    private var pressTravel: CGFloat = 0
-    private var lastPointer: CGPoint?
-    private var dragCountAtPress = 0
-    private var carryTimer: Timer?
-    /// 正拖着图片（按住超过 0.25 秒、移动超过 5 点、拖的是图片或文件）
-    private(set) var carrying = false
-
-    /// 按下 0.25 秒以上、移动 5 点以上才算在拖：单击菜单栏、手指停在顶上不动都不算
-    nonisolated static let pressHold: TimeInterval = 0.25
-    nonisolated static let pressTravelNeeded: CGFloat = 5
-
-    /// 屏幕最上面两个菜单栏那么高的一条（整个宽度）：拖着图片进到这里，绳子就下来接
-    static func catchBand(of screen: NSScreen) -> CGRect {
-        let height = menuBarBand(of: screen).height * 2
-        // 多算 1 点，最上沿那一行（y 正好等于 maxY）也在里面
-        return CGRect(x: screen.frame.minX, y: screen.frame.maxY - height, width: screen.frame.width, height: height + 1)
-    }
-
-    private func pressStarted() {
-        guard isEnabled else { return }
-        pressSince = Date()
-        pressTravel = 0
-        lastPointer = NSEvent.mouseLocation
-        dragCountAtPress = NSPasteboard(name: .drag).changeCount
-        carryTimer?.invalidate()
-        carryTimer = nil
-        // 有事件分接时，拖动的每一步都会抄送过来，不用计时；
-        // 退回 NSEvent 监听时拖放过程中收不到移动事件：按着键期间每秒看 20 次，松开就停
-        guard eventTap == nil else { return }
-        let timer = Timer(timeInterval: 0.05, repeats: true) { _ in
-            MainActor.assumeIsolated { ClotheslineController.shared.carryTick() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        carryTimer = timer
-    }
-
-    private func carryTick() {
-        let point = NSEvent.mouseLocation
-        guard NSEvent.pressedMouseButtons & 1 != 0, let since = pressSince else { return pressEnded() }
-        if let last = lastPointer { pressTravel += hypot(point.x - last.x, point.y - last.y) }
-        lastPointer = point
-        let dragging = NSPasteboard(name: .drag)
-        let carriesPicture = dragging.changeCount != dragCountAtPress
-            && (dragging.types ?? []).contains { [.fileURL, .png, .tiff].contains($0) }
-        carrying = carriesPicture && Date().timeIntervalSince(since) >= Self.pressHold && pressTravel >= Self.pressTravelNeeded
-        guard carrying, let screen = NSScreen.screen(containing: point) else { return }
-        if !isRevealed, Self.catchBand(of: screen).contains(point), !ClotheslineOverview.isUp() {
-            reveal(on: screen, onPurpose: false)
-        }
-        // 绳子在接：整个面板都接收拖放（平时只有卡片上接收鼠标）
-        if isRevealed, let panel, panel.ignoresMouseEvents { panel.ignoresMouseEvents = false }
-    }
-
-    private func pressEnded() {
-        carryTimer?.invalidate()
-        carryTimer = nil
-        pressSince = nil
-        let wasCarrying = carrying
-        carrying = false
-        model.catching = false
-        if wasCarrying, isRevealed { pointerMoved(to: NSEvent.mouseLocation) }
-    }
-
     /// 鼠标动了（系统抄送过来的）
-    /// - Parameter option: 按着设置里选的那个键（默认 ⌥）
+    /// - Parameter option: 按着 ⌥
     func pointerMoved(to point: CGPoint, option: Bool? = nil) {
-        let held = option ?? NSEvent.modifierFlags.contains(ClotheslineModifier.current.flag)
+        let held = option ?? NSEvent.modifierFlags.contains(.option)
         if isRevealed {
             updateWhileRevealed(point)
         } else {
@@ -731,7 +526,7 @@ final class ClotheslineController {
     private func edgeWatchTick() {
         let point = NSEvent.mouseLocation
         guard !isRevealed, Date() < edgeWatchUntil, let screen = Self.screenAtTopEdge(point) else { return stopEdgeWatch() }
-        if NSEvent.modifierFlags.contains(ClotheslineModifier.current.flag), NSEvent.pressedMouseButtons == 0 {
+        if NSEvent.modifierFlags.contains(.option), NSEvent.pressedMouseButtons == 0 {
             stopEdgeWatch()
             reveal(on: screen, onPurpose: false)
         }
@@ -782,16 +577,11 @@ final class ClotheslineController {
         guard let panel else { return }
         // 调度中心开了：立刻让开（不然会接走本来要拖到另一个桌面的窗口）
         if ClotheslineOverview.isUp() { return hide() }
-        if !ClotheslineGrabView.isDragging, !carrying {
+        if !ClotheslineGrabView.isDragging {
             let local = panel.convertPoint(fromScreen: point)
             let flipped = CGPoint(x: local.x, y: panel.frame.height - local.y)
             let hit = model.hitRects.first { $0.value.insetBy(dx: -4, dy: -4).contains(flipped) }?.key
-            var overCard = hit != nil
-            // 能滚动的绳子：照片挂着的那一横条（包括空隙）也接收鼠标，在上面滑动就能滚
-            if !overCard, ClotheslineLayout.keep > 0, model.items.count > model.visibleCount {
-                let band = model.hitRects.values.reduce(CGRect.null) { $0.union($1) }
-                overCard = !band.isNull && flipped.y >= band.minY - 4 && flipped.y <= band.maxY + 4
-            }
+            let overCard = hit != nil
             if panel.ignoresMouseEvents == overCard { panel.ignoresMouseEvents = !overCard }
             // 鼠标停在卡片上时借用空格键（快速查看），离开就还回去
             ClotheslineQuickLook.shared.pointerOver(model.items.map(\.entry), index: hit.flatMap { id in model.items.firstIndex { $0.id == id } })
@@ -860,13 +650,6 @@ final class ClotheslineController {
         NSScreen.screen(containing: NSEvent.mouseLocation) ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    /// 屏幕顶上的菜单栏那一条
-    static func menuBarBand(of screen: NSScreen) -> CGRect {
-        var height = screen.frame.maxY - screen.visibleFrame.maxY
-        if height < 1 { height = max(NSStatusBar.system.thickness, screen.safeAreaInsets.top) }
-        return CGRect(x: screen.frame.minX, y: screen.frame.maxY - height, width: screen.frame.width, height: height)
-    }
-
     #if DEBUG
     var debugModel: ClotheslineModel { model }
     var debugPanel: NSPanel? { panel }
@@ -903,60 +686,11 @@ final class ClotheslinePanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    /// 双指滑动、滚轮：绳子长的时候左右滚
-    var onScroll: ((NSEvent) -> Void)?
-
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .scrollWheel, let onScroll {
-            onScroll(event)
-        } else {
-            super.sendEvent(event)
-        }
-    }
-
     /// 挂在菜单栏下面，和屏幕一样宽
     func place(on screen: NSScreen) {
         let visible = screen.visibleFrame
-        // 往下多留一点：拖着图片过来时虚线框挂得下
-        let height = ClotheslineLayout.panelHeight + 44   // 往下多留一点：虚线框、第一次使用的两行提示放得下
+        let height = ClotheslineLayout.panelHeight + 44   // 往下多留一点：第一次使用的提示放得下
         let target = CGRect(x: visible.minX, y: visible.maxY - height, width: visible.width, height: height)
         if frame != target { setFrame(target, display: true) }
-    }
-}
-
-/// 按住哪个键把鼠标移到最上面时放下晾衣绳（设置里选，默认 ⌥）
-enum ClotheslineModifier: String, CaseIterable, Identifiable {
-    case command, option, control, shift
-    var id: Self { self }
-
-    var symbol: String {
-        switch self {
-        case .command: "⌘"
-        case .option: "⌥"
-        case .control: "⌃"
-        case .shift: "⇧"
-        }
-    }
-
-    var flag: NSEvent.ModifierFlags {
-        switch self {
-        case .command: .command
-        case .option: .option
-        case .control: .control
-        case .shift: .shift
-        }
-    }
-
-    func isHeld(in flags: CGEventFlags) -> Bool {
-        switch self {
-        case .command: flags.contains(.maskCommand)
-        case .option: flags.contains(.maskAlternate)
-        case .control: flags.contains(.maskControl)
-        case .shift: flags.contains(.maskShift)
-        }
-    }
-
-    @MainActor static var current: ClotheslineModifier {
-        ClotheslineModifier(rawValue: Preferences.shared.clotheslineModifier) ?? .option
     }
 }

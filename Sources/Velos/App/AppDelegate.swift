@@ -68,21 +68,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { ClotheslineQuickLook.shared.release(panel) }
 
 
-    /// 访达里「打开方式 → Velos」、把图片拖到程序坞里的 Velos 图标上：挂到晾衣绳上
-    func application(_ application: NSApplication, open urls: [URL]) {
-        guard !SettingsProcess.isSettingsProcess else { return }
-        guard ClotheslineController.shared.isEnabled else {
-            let alert = NSAlert()
-            alert.messageText = "晾衣绳没有打开"
-            alert.addButton(withTitle: "打开设置")
-            alert.addButton(withTitle: "好")
-            NSApp.activate()
-            if alert.runModal() == .alertFirstButtonReturn { SettingsLauncher.open(.clothesline) }
-            return
-        }
-        ClotheslineIntake.hang(files: urls)
-    }
-
     /// 退出前：晾衣绳上暂存着等撤销的，按原来的意思处理掉（取下的进废纸篓）
     func applicationWillTerminate(_ notification: Notification) {
         guard !SettingsProcess.isSettingsProcess else { return }

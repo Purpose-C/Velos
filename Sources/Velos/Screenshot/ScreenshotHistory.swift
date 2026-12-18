@@ -1,17 +1,13 @@
 import AppKit
-import AVFoundation
 import Combine
 import CryptoKit
 import ImageIO
-import UniformTypeIdentifiers
 
 /// 最近的截图，也就是晾衣绳上挂的东西。
 ///
 /// - 只存在本机：~/Library/Application Support/<Velos 的标识>/History，每张一个无损 PNG 加一个小缩略图
-/// - 录屏也挂上：存一个指向录屏文件的替身（符号链接），取下时只删替身，录屏文件不动
-/// - 别处来的图（剪贴板、拖到屏幕顶部）存一份 PNG，和截图一样
 /// - 钉在绳上的（pinned.json 里记着文件名）不会因为数量超了被挤掉
-/// - 保留多少张：晾衣绳设置里的数量（至少 20 张）
+/// - 除了钉住的，保留最新 20 张
 /// - 不占内存：平时不读取，只在放下晾衣绳时读缩略图
 /// - 设置里关掉晾衣绳时，整个文件夹移到废纸篓（叫「晾衣绳上的截图 日期」，还能放回来）
 /// - 文件名就是时间和缩放倍数，例如 20261114-140301-123@2x.png，不另存索引
@@ -19,15 +15,10 @@ import UniformTypeIdentifiers
 final class ScreenshotHistory {
     static let shared = ScreenshotHistory()
 
-    /// 最少保留几张
-    nonisolated static let limit = 20
-    /// 缩略图最长边（像素）：晾衣绳上「大」的卡片约 200 点宽，2x 屏上要 400 像素左右才清楚；菜单里再缩小显示
+    /// 保留几张（钉住的不算）
+    nonisolated static let retention = 20
+    /// 缩略图最长边（像素）：卡片约 150 点宽，2x 屏上要 300 像素以上才清楚
     nonisolated static let thumbnailSize = 420
-
-    /// 保留几张（钉住的不算）：晾衣绳设置里选了多于 20 张时按那个数，否则 20 张
-    nonisolated static var retention: Int {
-        max(limit, AppIdentity.defaults.integer(forKey: "clotheslineKeep"))
-    }
 
     /// 最近截图变了（新存了一张、取下、清空）：晾衣绳收到后重新读一遍
     static let didChange = Notification.Name("VelosScreenshotHistoryDidChange")
@@ -44,20 +35,7 @@ final class ScreenshotHistory {
         var pinned = false
 
         var thumbnailURL: URL { ScreenshotHistory.thumbnailURL(for: url) }
-        /// 录屏视频
-        var isRecording: Bool { ScreenshotHistory.recordingExtensions.contains(url.pathExtension.lowercased()) }
-        /// GIF（录屏导出的、拖进来的）
-        var isGIF: Bool { url.pathExtension.lowercased() == "gif" }
-        /// 存的是指向原文件的替身（录屏、GIF）：取下只删替身，原文件不动
-        var isLinked: Bool { isRecording || isGIF }
-        /// 真正的文件：替身指向的那个文件
-        var fileURL: URL { isLinked ? url.resolvingSymlinksInPath() : url }
     }
-
-    nonisolated static let recordingExtensions: Set<String> = ["mov", "mp4"]
-    /// 存成替身的（不转成 PNG：视频不是图片，GIF 转了就不动了）
-    nonisolated static let linkedExtensions: Set<String> = ["mov", "mp4", "gif"]
-    nonisolated static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "tif", "tiff", "webp", "bmp"]
 
     private var observer: AnyCancellable?
 
@@ -97,7 +75,7 @@ final class ScreenshotHistory {
 
     /// 后台：写入 PNG 和缩略图，删掉超出数量的旧截图。已经有编码好的 PNG 时直接用（截图输出流程里调用）
     nonisolated static func write(png: Data, image: CGImage, scale: CGFloat, date: Date) {
-        // 几张同时写（截图、剪贴板、拖进来）：排队一张一张来，免得「同一张只挂一次」的记录写乱
+        // 几张同时写：排队一张一张来，免得「同一张只挂一次」的记录写乱
         writeLock.lock()
         defer { writeLock.unlock() }
         let manager = FileManager.default
@@ -148,7 +126,7 @@ final class ScreenshotHistory {
         try? JSONEncoder().encode(hashes).write(to: hashesFile, options: .atomic)
     }
 
-    /// 像素指纹：画成统一的 sRGB 8 位 RGBA 再算 SHA-256（不管原来是 PNG、TIFF 还是 JPEG，像素一样指纹就一样；
+    /// 像素指纹：画成统一的 sRGB 8 位 RGBA 再算 SHA-256（像素一样指纹就一样；
     /// 裁剪过、标注过、重新压缩过的算不同的图）
     // MARK: - 存成的文件（右键「在访达中显示」用）
 
@@ -160,8 +138,7 @@ final class ScreenshotHistory {
         guard let hash = pixelHash(image) else { return }
         writeLock.lock()
         defer { writeLock.unlock() }
-        // 已经不在的记录不在这里清：留给 pruneDeletedFiles 认出「这张存的文件被删了」，把绳上的也拿掉
-        var saved = loadSavedFiles()
+        var saved = loadSavedFiles().filter { FileManager.default.fileExists(atPath: $0.value) }   // 顺手清掉已经不在的
         saved[hash] = file.path
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(saved).write(to: savedFilesFile, options: .atomic)
@@ -171,61 +148,15 @@ final class ScreenshotHistory {
         (try? Data(contentsOf: savedFilesFile)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
     }
 
-    /// 在访达里删了（移到废纸篓、永久删除）存好的文件：绳上对应的那张也拿掉。
-    /// 录屏、GIF：它本身不在了；截图：存到截图文件夹的那张不在了（没存过的截图不受影响）。
-    /// - Parameter notify: 要不要通知绳子重新读（绳子自己读之前顺手清理时不用）
-    /// - Returns: 拿掉了几张
-    @discardableResult
-    func pruneDeletedFiles(notify: Bool = true) -> Int {
-        let gone = deletedEntries()
-        guard !gone.isEmpty else { return 0 }
-        // 记录里去掉已经不在的文件
-        Self.writeLock.lock()
-        let saved = Self.loadSavedFiles().filter { FileManager.default.fileExists(atPath: $0.value) }
-        try? JSONEncoder().encode(saved).write(to: Self.savedFilesFile, options: .atomic)
-        Self.writeLock.unlock()
-        Log.capture.notice("晾衣绳：\(gone.count) 个文件在访达里被删了，绳上的也拿掉")
-        forget(gone, notify: notify)
-        return gone.count
-    }
-
-    /// 存好的文件已经不在了的那几张（只是找出来，不动它们）
-    func deletedEntries() -> [Entry] {
-        guard let files = try? FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: nil) else { return [] }
-        let exists = { (path: String) in FileManager.default.fileExists(atPath: path) }
-        let pinned = Set(Self.pinnedNames())
-        let all = files.compactMap(Self.parse).map { entry in
-            var entry = entry
-            entry.pinned = pinned.contains(entry.url.lastPathComponent)
-            return entry
-        }
-        var gone = all.filter { $0.isLinked && !exists($0.fileURL.path) }
-        let missing = Set(Self.loadSavedFiles().filter { !exists($0.value) }.keys)
-        if !missing.isEmpty {
-            let hashes = Self.loadHashes()
-            gone += all.filter { !$0.isLinked && hashes[$0.url.lastPathComponent].map(missing.contains) == true }
-        }
-        return gone
-    }
-
-    /// 这一张真正存在电脑上的文件：录屏、GIF 是它本身；截图是存到截图文件夹的那个（没存过、或存的文件被删了就是 nil）
-    func savedFile(for entry: Entry) -> URL? {
-        savedFiles(for: [entry])[entry.url]
-    }
-
-    /// 一次查好几张（只读一遍记录）：键是绳上那张的 url
+    /// 这几张存成了哪些文件（没存过、或存的文件已经不在了就没有）：键是绳上那张的 url
     func savedFiles(for entries: [Entry]) -> [URL: URL] {
         let hashes = Self.loadHashes()
         let saved = Self.loadSavedFiles()
         var result: [URL: URL] = [:]
         for entry in entries {
-            let file: URL?
-            if entry.isLinked {
-                file = entry.fileURL
-            } else {
-                file = hashes[entry.url.lastPathComponent].flatMap { saved[$0] }.map { URL(fileURLWithPath: $0) }
-            }
-            if let file, FileManager.default.fileExists(atPath: file.path) { result[entry.url] = file }
+            guard let path = hashes[entry.url.lastPathComponent].flatMap({ saved[$0] }),
+                  FileManager.default.fileExists(atPath: path) else { continue }
+            result[entry.url] = URL(fileURLWithPath: path)
         }
         return result
     }
@@ -276,64 +207,15 @@ final class ScreenshotHistory {
         }
     }
 
-    // MARK: - 别处来的图、录屏
-
-    /// 挂上一个文件（拖到屏幕顶部、剪贴板里复制的图片文件）：图片存一份 PNG，录屏、GIF 存一个替身
-    func record(file url: URL) {
-        guard Preferences.shared.historyEnabled else { return }
-        let ext = url.pathExtension.lowercased()
-        if Self.linkedExtensions.contains(ext) {
-            recordLinked(url)
-        } else if Self.imageExtensions.contains(ext), let data = try? Data(contentsOf: url) {
-            record(imageData: data)
+    /// 2.8.4 及以前录屏、GIF 也挂在绳上，存的是指向原文件的替身：只拿掉替身和它的缩略图，原文件不动
+    nonisolated static func removeLegacyLinks() {
+        let manager = FileManager.default
+        let files = (try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where ["mov", "mp4", "gif"].contains(file.pathExtension.lowercased())
+            && (try? manager.destinationOfSymbolicLink(atPath: file.path)) != nil {
+            try? manager.removeItem(at: file)
+            try? manager.removeItem(at: thumbnailURL(for: file))
         }
-    }
-
-    /// 挂上一张图片的数据（剪贴板、拖进来的图片）。缩放倍数按图里写的 DPI（144 = 2x），没写就是 1x
-    func record(imageData data: Data) {
-        guard Preferences.shared.historyEnabled,
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        let dpi = (properties?[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72
-        record(image, scale: max(1, (dpi / 72).rounded()))
-    }
-
-    /// 录完的视频（导出的 GIF）也挂上：存一个指向它的替身和第一帧的缩略图
-    func recordLinked(_ video: URL) {
-        guard Preferences.shared.historyEnabled else { return }
-        Task.detached(priority: .utility) {
-            let manager = FileManager.default
-            do {
-                try manager.createDirectory(at: Self.directory, withIntermediateDirectories: true)
-                let name = Self.fileName(date: Date(), scale: 1).replacingOccurrences(of: ".png", with: "." + video.pathExtension.lowercased())
-                let link = Self.directory.appendingPathComponent(name)
-                try manager.createSymbolicLink(at: link, withDestinationURL: video)
-                if let frame = await Self.firstFrame(of: video),
-                   let data = ImageEncoder.encode(frame, format: .png, quality: 1, scale: 2) {
-                    try data.write(to: Self.thumbnailURL(for: link), options: .atomic)
-                }
-                Self.prune()
-                Self.postChange()
-            } catch {
-                Log.capture.error("最近截图：挂上录屏失败 \(error.localizedDescription, privacy: .public)")
-            }
-        }
-    }
-
-    /// 视频或 GIF 的第一帧（默认缩小到缩略图大小；录屏飞上绳时要清楚一些，传更大的 maxPixels）
-    nonisolated static func firstFrame(of url: URL, maxPixels: Int = thumbnailSize) async -> CGImage? {
-        if url.pathExtension.lowercased() == "gif" {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: maxPixels,
-            ] as CFDictionary)
-        }
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: maxPixels, height: maxPixels)
-        return try? await generator.image(at: .zero).image
     }
 
     // MARK: - 钉在绳上
@@ -365,13 +247,11 @@ final class ScreenshotHistory {
 
     // MARK: - 读取
 
-    /// 最新的在前（录屏的替身指向的文件已经不在了就不列出来）
+    /// 最新的在前
     nonisolated static func entries() -> [Entry] {
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         else { return [] }
         let pinned = Set(pinnedNames())
-        // 指向的录屏已经被删了的替身也列出来：它的卡片要先在绳上「被拿掉」给你看（见 ClotheslineController.filesChanged），
-        // 之后才删掉替身
         return files.compactMap(parse)
             .map { entry in
                 var entry = entry
@@ -384,28 +264,20 @@ final class ScreenshotHistory {
     /// 钉住的，按钉上的先后
     nonisolated static func pinnedOrder() -> [String] { pinnedNames() }
 
-    /// 解码出原图（钉图用）；录屏没有
+    /// 解码出原图（钉图用）
     func image(for entry: Entry) -> CGImage? {
-        guard !entry.isLinked, let source = CGImageSourceCreateWithURL(entry.url as CFURL, nil) else { return nil }
+        guard let source = CGImageSourceCreateWithURL(entry.url as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }
 
     // MARK: - 操作
 
-    /// 重新复制到剪贴板（无损 PNG；录屏、GIF 复制成文件，粘贴到聊天软件就是这个视频 / 动图）
+    /// 重新复制到剪贴板（无损 PNG）
     func copy(_ entry: Entry) {
         var pasteboard = NSPasteboard.general
         #if DEBUG
         if ScreenshotOutput.dryRun { pasteboard = NSPasteboard(name: .init("local.velos.selftest")) }
         #endif
-        if entry.isLinked {
-            let item = NSPasteboardItem()
-            item.setString(entry.fileURL.absoluteString, forType: .fileURL)
-            item.setString("1", forType: ClipboardWatcher.ownType)
-            pasteboard.clearContents()
-            pasteboard.writeObjects([item])
-            return
-        }
         guard let data = try? Data(contentsOf: entry.url) else { return }
         ClipboardWriter.write(png: data, to: pasteboard, onFirstRead: nil)
         Log.capture.notice("最近截图：已重新复制")
@@ -463,61 +335,6 @@ final class ScreenshotHistory {
         Log.capture.notice("最近截图：已清空")
     }
 
-    /// 取下一张（晾衣绳上点 ✕、拖到废纸篓）：原图移到废纸篓（还能从废纸篓放回来），缩略图直接删掉；
-    /// 录屏只删替身，录屏文件本身不动
-    func remove(_ entries: [Entry]) {
-        if entries.contains(where: \.pinned) { setPinned(entries.filter(\.pinned), false) }
-        for entry in entries {
-            if entry.isLinked {
-                try? FileManager.default.removeItem(at: entry.url)
-                try? FileManager.default.removeItem(at: entry.thumbnailURL)
-                continue
-            }
-            #if DEBUG
-            // 自测的图直接删掉，不放进用户的废纸篓
-            if Self.debugDirectory != nil {
-                try? FileManager.default.removeItem(at: entry.url)
-                try? FileManager.default.removeItem(at: entry.thumbnailURL)
-                continue
-            }
-            #endif
-            try? FileManager.default.trashItem(at: entry.url, resultingItemURL: nil)
-            try? FileManager.default.removeItem(at: entry.thumbnailURL)
-        }
-        if !entries.isEmpty {
-            Log.capture.notice("最近截图：取下 \(entries.count) 张")
-            Self.postChange()
-        }
-    }
-
-    /// 指向这些文件的替身（晾衣绳上的录屏、GIF 卡片）全部拿掉
-    func forgetLinks(to files: [URL]) {
-        let targets = Set(files.map { $0.resolvingSymlinksInPath().standardizedFileURL })
-        let links = Self.entries().filter { $0.isLinked && targets.contains($0.fileURL.standardizedFileURL) }
-        if !links.isEmpty { forget(links) }
-    }
-
-    /// 删除存在电脑上的文件（录屏、GIF 本身；截图存到截图文件夹的那张），绳上这张也一起拿掉。
-    /// 进废纸篓还是永久删除，按设置里选的
-    func deleteOriginals(_ entries: [Entry]) {
-        let files = savedFiles(for: entries)
-        let targets = entries.filter { files[$0.url] != nil }
-        guard !targets.isEmpty else { return }
-        for entry in targets where entry.isLinked { VideoPreviewWindowController.close(for: entry.fileURL) }
-        RecordingFiles.delete(targets.compactMap { files[$0.url] })
-        forget(targets)
-    }
-
-    /// 拖到别处去了（发出去、存进了文件夹）：这张从「最近截图」里删掉，不进废纸篓（拖出去的是副本，那边已经有了）
-    func forget(_ entries: [Entry], notify: Bool = true) {
-        if entries.contains(where: \.pinned) { setPinned(entries.filter(\.pinned), false, prunes: false) }
-        for entry in entries {
-            try? FileManager.default.removeItem(at: entry.url)
-            try? FileManager.default.removeItem(at: entry.thumbnailURL)
-        }
-        if notify, !entries.isEmpty { Self.postChange() }
-    }
-
     /// 在快速查看里标记、旋转过：把改好的图写回这张截图，重新生成缩略图（晾衣绳上的卡片跟着换）
     func replace(_ entry: Entry, withContentsOf url: URL) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -543,7 +360,6 @@ final class ScreenshotHistory {
     /// 拖到别的 App、复制成文件时用的副本：文件名和保存的截图一样（「截图 2026-11-14 14.03.01.png」），
     /// 放在拖拽用的临时文件夹里（Velos 启动时清理一天前的）
     func sharingFile(for entry: Entry) -> URL? {
-        if entry.isLinked { return entry.fileURL }
         let url = CapturedImage.sharingURL(key: entry.url.deletingPathExtension().lastPathComponent, date: entry.date)
         if FileManager.default.fileExists(atPath: url.path) { return url }
         do {
@@ -575,40 +391,11 @@ final class ScreenshotHistory {
 
     /// 从文件名读出时间和缩放倍数；缩略图和别的文件返回 nil
     nonisolated static func parse(_ url: URL) -> Entry? {
-        guard url.pathExtension == "png" || linkedExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+        guard url.pathExtension == "png" else { return nil }
         let name = url.deletingPathExtension().lastPathComponent
         let parts = name.split(separator: "@")
         guard parts.count == 2, parts[1].hasSuffix("x"), let scale = Int(parts[1].dropLast()), scale > 0,
               let date = formatter.date(from: String(parts[0])) else { return nil }
         return Entry(url: url, date: date, scale: CGFloat(scale))
     }
-}
-
-/// 删除录屏文件：按设置放进废纸篓（默认）或永久删除。晾衣绳上的删除、录屏缩略图上的删除都走这里
-@MainActor
-enum RecordingFiles {
-    static var deletesForever: Bool { Preferences.shared.recordingDeleteForever }
-
-    static func delete(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        // 文件删了，晾衣绳上指向它的卡片也一起拿掉（不管是从哪里删的）
-        ScreenshotHistory.shared.forgetLinks(to: urls)
-        if deletesForever {
-            for url in urls {
-                do {
-                    try FileManager.default.removeItem(at: url)
-                } catch {
-                    Log.capture.error("永久删除失败：\(error.localizedDescription, privacy: .public)")
-                }
-            }
-            Log.capture.notice("永久删除了 \(urls.count) 个录屏文件")
-        } else {
-            NSWorkspace.shared.recycle(urls) { _, error in
-                if let error { Log.capture.error("移到废纸篓失败：\(error.localizedDescription, privacy: .public)") }
-            }
-        }
-    }
-
-    /// 按钮、菜单上的说法
-    static var actionTitle: String { deletesForever ? "永久删除" : "删除（移到废纸篓）" }
 }

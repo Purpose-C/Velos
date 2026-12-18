@@ -9,7 +9,7 @@ import Carbon.HIToolbox
 ///
 /// - 取下的文件不马上进废纸篓，先搬进 History/.undo/<这一步>/ 暂存；⌘Z 时原样搬回来（钉住的照样钉住）
 /// - 最多记 10 步；更早的那一步、以及 Velos 退出时，暂存的文件按原来的意思处理：
-///   取下的截图进废纸篓（还能从废纸篓放回来），拖走的（那边已经有一份了）直接删掉；录屏、GIF 只是替身，删掉替身
+///   取下的截图进废纸篓（还能从废纸篓放回来），拖走的（那边已经有一份了）直接删掉
 /// - ⌘Z 只在鼠标停在绳子上、而且有能撤销的时候才借用（临时的全局快捷键），鼠标离开就还给当前的 App
 @MainActor
 final class ClotheslineUndo {
@@ -17,7 +17,7 @@ final class ClotheslineUndo {
 
     /// 暂存的文件最后怎么处理
     enum Disposal: String, Codable {
-        /// 截图进废纸篓（录屏、GIF 只删替身）
+        /// 截图进废纸篓
         case trash
         /// 直接删掉（拖到别处去了，那边已经有一份）
         case delete
@@ -108,7 +108,7 @@ final class ClotheslineUndo {
         let files = (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files {
             let ext = file.pathExtension.lowercased()
-            // 截图本身：取下的进废纸篓；缩略图、录屏和 GIF 的替身、拖走的：直接删
+            // 截图本身：取下的进废纸篓；缩略图、拖走的：直接删
             if disposal == .trash, ext == "png" {
                 if (try? manager.trashItem(at: file, resultingItemURL: nil)) == nil { try? manager.removeItem(at: file) }
             } else {

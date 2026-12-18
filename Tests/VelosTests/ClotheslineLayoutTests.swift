@@ -5,14 +5,14 @@ import Testing
 /// 晾衣绳的排列：居中、间隔一致、挂不下时挤近一点但不出屏幕；绳子中间往下坠
 @Suite struct ClotheslineLayoutTests {
     @Test func 照片居中_间隔一致() {
-        let xs = (0..<3).map { ClotheslineLayout.x(index: $0, count: 3, width: 1440, visible: 8, scroll: 0) }
+        let xs = (0..<3).map { ClotheslineLayout.x(index: $0, count: 3, width: 1440) }
         #expect(abs(xs[1] - 720) < 0.01)
         #expect(abs((xs[1] - xs[0]) - ClotheslineLayout.spacing) < 0.01)
     }
 
     @Test func 挂不下时挤近_不超出屏幕() {
         let count = 12
-        let xs = (0..<count).map { ClotheslineLayout.x(index: $0, count: count, width: 1000, visible: 4, scroll: 0) }
+        let xs = (0..<count).map { ClotheslineLayout.x(index: $0, count: count, width: 1000) }
         #expect(xs.first! >= 100 - 0.01 && xs.last! <= 900 + 0.01)
     }
 

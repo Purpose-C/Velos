@@ -1,23 +1,16 @@
 // 晾衣绳的界面移植自 Tendedero（https://github.com/alejandrobujan/tendedero）的 LineView、PeggedView，
-// 以及它的修改分支 Picline（https://github.com/Xinguangcuican/Picline）的大小、保留数量、拖入时的落点。
+// 以及它的修改分支 Picline（https://github.com/Xinguangcuican/Picline）。
 // Copyright (c) 2026 Alejandro Buján，MIT 许可证（全文见仓库根目录 THIRD_PARTY_NOTICES.md）。
 // 改动：去掉了搜索、文字便签；选中只在右上角打勾；夹子是 Velos 的杏色；文字改成中文。
 
 import SwiftUI
 
-/// 绳子和卡片的尺寸（点）。照片的大小跟着设置里的「小 / 中 / 大」变，夹子、绳子、玻璃框不变
+/// 绳子和卡片的尺寸（点）
 enum ClotheslineLayout {
-    nonisolated static var size: ClotheslineSize {
-        ClotheslineSize(rawValue: AppIdentity.defaults.string(forKey: "clotheslineSize") ?? "") ?? .medium
-    }
-    /// 保留几张：0 是「屏幕放得下几张就几张」，否则是 25 / 50 / 100（多出来的滚动着看）
-    nonisolated static var keep: Int { AppIdentity.defaults.integer(forKey: "clotheslineKeep") }
-    nonisolated static let keepChoices = [0, 25, 50, 100]
-
-    nonisolated static var photoMaxHeight: CGFloat { (104 * size.scale).rounded() }
-    nonisolated static var cardWidth: CGFloat { (150 * size.scale).rounded() }
-    nonisolated static var spacing: CGFloat { cardWidth + 24 }
-    nonisolated static var panelHeight: CGFloat { photoMaxHeight + 106 }
+    nonisolated static let photoMaxHeight: CGFloat = 104
+    nonisolated static let cardWidth: CGFloat = 150
+    nonisolated static let spacing: CGFloat = cardWidth + 24
+    nonisolated static let panelHeight: CGFloat = photoMaxHeight + 106
     static let ropeTop: CGFloat = 10
     static let pinAbove: CGFloat = 9.5
 
@@ -33,32 +26,11 @@ enum ClotheslineLayout {
     /// 这么宽的屏幕一次放得下几张（3 ~ 12 张）
     nonisolated static func capacity(width: CGFloat) -> Int { max(3, min(12, Int((width - 200) / spacing))) }
 
-    /// 钉住的照片在能滚动的绳子上留在左头不动（钉住的太多、几乎占满时就不留，一起滚）
-    static func anchorsPinned(_ pinned: Int, visible: Int) -> Bool {
-        pinned > 0 && pinned < visible - 1
-    }
-
-    /// 能滚动、钉住的留在左头时：后面滚过来的照片在这里之前淡出
-    static func pinnedEdge(count: Int, width: CGFloat, visible: Int, pinned: Int) -> CGFloat? {
-        guard keep > 0, count > visible, anchorsPinned(pinned, visible: visible) else { return nil }
-        let newest = width / 2 + CGFloat(visible - 1) * spacing / 2
-        return newest - CGFloat(visible - pinned) * spacing
-    }
-
-    /// 照片间隔 spacing 居中挂。多于放得下的：保留数量设成 25 / 50 / 100 时间隔不变，最新的停在满绳时最后一张的位置，
-    /// 往左滚动（scroll）看更早的；否则（挂在更宽的屏幕上）挤近一点，不超出屏幕。
-    /// 前 pinned 张是钉住的：能滚动时留在左头不动，其余在它们后面滚
     /// 量卡片位置用的坐标（绳子挂好时和窗口坐标一样，左上角为原点）
     static let space = "clothesline"
 
-    static func x(index: Int, count: Int, width: CGFloat, visible: Int, scroll: CGFloat, pinned: Int = 0) -> CGFloat {
-        if keep > 0 && count > visible {
-            let newest = width / 2 + CGFloat(visible - 1) * spacing / 2
-            if anchorsPinned(pinned, visible: visible), index < pinned {
-                return newest - CGFloat(visible - 1 - index) * spacing
-            }
-            return newest - CGFloat(count - 1 - index) * spacing + scroll
-        }
+    /// 照片间隔 spacing 居中挂；挂不下时（钉住的太多）挤近一点，不超出屏幕
+    static func x(index: Int, count: Int, width: CGFloat) -> CGFloat {
         let gaps = CGFloat(max(count - 1, 0))
         let step = gaps > 0 ? min(spacing, max(0, width - 200) / gaps) : spacing
         return width / 2 - gaps * step / 2 + CGFloat(index) * step
@@ -89,7 +61,7 @@ struct ClotheslineView: View {
                         .position(x: width / 2, y: items.isEmpty ? ClotheslineLayout.ropeY(x: width / 2, width: width) + 40
                                                                  : ClotheslineLayout.panelHeight + 18)
                         .transition(.opacity)
-                } else if items.isEmpty && !model.catching {
+                } else if items.isEmpty {
                     Text("截一张图，它就会挂在这里")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
@@ -107,40 +79,16 @@ struct ClotheslineView: View {
                 }
 
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    let x = ClotheslineLayout.x(index: index, count: items.count, width: width,
-                                                visible: model.visibleCount, scroll: model.scroll, pinned: pinned)
-                    // 能滚动的绳子：照片碰到屏幕边、或滑到钉住的那几张后面时变淡、不能点
-                    let bounds = index >= pinned ? scrollBounds(width: width) : nil
-                    let cardLeft = x - ClotheslineLayout.cardWidth / 2, cardRight = x + ClotheslineLayout.cardWidth / 2
-                    let out = bounds.map { cardLeft < $0.lowerBound || cardRight > $0.upperBound } == true
-                    let fadeIn = bounds.map { bounds -> CGFloat in
-                        let gone = bounds.lowerBound - ClotheslineLayout.cardWidth / 2
-                        let rest = firstLooseX(width: width) - ClotheslineLayout.cardWidth / 2
-                        return min(1, max(0, (cardLeft - gone) / max(1, rest - gone)))
-                    } ?? 1
+                    let x = ClotheslineLayout.x(index: index, count: items.count, width: width)
                     let ropeY = ClotheslineLayout.ropeY(x: x, width: width)
                     PeggedView(item: item, model: model)
                         .frame(width: ClotheslineLayout.cardWidth, height: ClotheslineLayout.panelHeight - ropeY, alignment: .top)
-                        .opacity(min(1, max(0, min(x, width - x) / 90)) * fadeIn
-                                 * (bounds.map { cardRight > $0.upperBound } == true ? 0.35 : 1))
-                        .animation(.easeOut(duration: 0.2), value: out)
-                        .allowsHitTesting(!out)
-                        .zIndex(index < pinned ? 1 : 0)
                         // 挂上来：从上面落下；拿走（拖走、取下）：缩小淡出
                         .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -30)),
                                                 removal: .scale(scale: 0.4, anchor: .top).combined(with: .opacity)))
                         .position(x: x, y: ropeY - ClotheslineLayout.pinAbove + (ClotheslineLayout.panelHeight - ropeY) / 2)
                 }
 
-                // 拖着图片过来：最右边空出一个虚线框，松手就挂在这里
-                if model.catching {
-                    let x = catchX(width: width)
-                    let ropeY = ClotheslineLayout.ropeY(x: x, width: width)
-                    CatchSlot()
-                        .frame(width: ClotheslineLayout.cardWidth - 14, height: ClotheslineLayout.photoMaxHeight)
-                        .position(x: x, y: ropeY + 8 + ClotheslineLayout.photoMaxHeight / 2)
-                        .transition(.opacity)
-                }
             }
             // 卡片的位置在这个坐标里量：不跟着绳子滑下来 / 收上去的那段动画走，量到的始终是挂好时的位置
             // （截图飞过来时绳子还在往下滑，量窗口坐标会量到半空中，飞过头）
@@ -148,7 +96,6 @@ struct ClotheslineView: View {
             .animation(.spring(response: 0.55, dampingFraction: 0.78), value: items.map(\.id))
             .animation(.spring(response: 0.55, dampingFraction: 0.78), value: items.map(\.pinned))
             .animation(.easeInOut(duration: 0.3), value: items.isEmpty)
-            .animation(.easeOut(duration: 0.18), value: model.catching)
             // 收起时整条绳子藏在屏幕顶上，从菜单栏下面滑出来，就像自动隐藏的程序坞
             .offset(y: model.revealed ? 0 : -(ClotheslineLayout.panelHeight + 12))
             .animation(model.revealed ? .spring(response: 0.42, dampingFraction: 0.82) : .easeIn(duration: 0.22),
@@ -159,43 +106,12 @@ struct ClotheslineView: View {
         }
     }
 
-    /// 拖进来的图会挂在哪：最新那张的右边
-    private func catchX(width: CGFloat) -> CGFloat {
-        guard !items.isEmpty else { return width / 2 }
-        let last = ClotheslineLayout.x(index: items.count - 1, count: items.count, width: width,
-                                       visible: model.visibleCount, scroll: 0, pinned: pinned)
-        return min(width - ClotheslineLayout.cardWidth / 2 - 20, last + ClotheslineLayout.spacing)
-    }
-
-    /// 能滚动的绳子上，钉住的后面第一张不动时在哪
-    private func firstLooseX(width: CGFloat) -> CGFloat {
-        let visible = model.visibleCount
-        let newest = width / 2 + CGFloat(visible - 1) * ClotheslineLayout.spacing / 2
-        let first = newest - CGFloat(visible - 1) * ClotheslineLayout.spacing
-        let lead = ClotheslineLayout.anchorsPinned(pinned, visible: visible) ? pinned : 0
-        return first + CGFloat(lead) * ClotheslineLayout.spacing
-    }
-
-    /// 能滚动的绳子上照片从哪到哪算完整露出来：钉住的留在左头时从结那里算，否则从屏幕左边；右边是屏幕右边。不能滚动时为 nil
-    private func scrollBounds(width: CGFloat) -> ClosedRange<CGFloat>? {
-        guard ClotheslineLayout.keep > 0, items.count > model.visibleCount else { return nil }
-        let pinnedStay = ClotheslineLayout.pinnedEdge(count: items.count, width: width,
-                                                      visible: model.visibleCount, pinned: pinned) != nil
-        let start = pinnedStay ? knotX(width: width) ?? 0 : 0
-        return start...width
-    }
-
     /// 绳结：钉住的那几张右边打一个结，结左边的都是钉住的
     private func knotX(width: CGFloat) -> CGFloat? {
         guard pinned > 0 else { return nil }
-        let last = pinned - 1
-        let x = { (i: Int) in ClotheslineLayout.x(index: i, count: items.count, width: width,
-                                                  visible: model.visibleCount, scroll: model.scroll, pinned: pinned) }
-        if ClotheslineLayout.pinnedEdge(count: items.count, width: width, visible: model.visibleCount, pinned: pinned) != nil {
-            return x(last) + ClotheslineLayout.spacing / 2
-        }
-        let next = last + 1 < items.count ? x(last + 1) : x(last) + ClotheslineLayout.spacing
-        return (x(last) + next) / 2
+        let x = { (i: Int) in ClotheslineLayout.x(index: i, count: items.count, width: width) }
+        let next = pinned < items.count ? x(pinned) : x(pinned - 1) + ClotheslineLayout.spacing
+        return (x(pinned - 1) + next) / 2
     }
 }
 
@@ -218,21 +134,6 @@ private struct Knot: View {
             .offset(y: 5)
         }
         .allowsHitTesting(false)
-    }
-}
-
-/// 拖着图片过来时的落点：虚线框 + 「松手挂上」
-private struct CatchSlot: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: CardFrame.radius - CardFrame.inset, style: .continuous)
-            .strokeBorder(Color(nsColor: WarmPalette.accent), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: CardFrame.radius - CardFrame.inset, style: .continuous))
-            .overlay(
-                Text("松手挂上")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
-            )
-            .allowsHitTesting(false)
     }
 }
 
@@ -290,33 +191,6 @@ struct PeggedView: View {
                 RoundedRectangle(cornerRadius: CardFrame.radius - CardFrame.inset, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
             )
-            .overlay {
-                // 录屏：第一帧上一个播放按钮；GIF：标一个「GIF」；正在导出 GIF：显示进度
-                if let progress = model.gifProgress[item.id] {
-                    Text("正在生成 GIF \(Int(progress * 100))%")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .glassFrame(capsule: true)
-                        .allowsHitTesting(false)
-                } else if item.isRecording {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 28, height: 28)
-                        .glassFrame(circle: true)
-                        .allowsHitTesting(false)
-                } else if item.isGIF {
-                    Text("GIF")
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .glassFrame(capsule: true)
-                        .allowsHitTesting(false)
-                }
-            }
             .padding(CardFrame.inset)
             .glassFrame(cornerRadius: CardFrame.radius)
             // 选中只在右上角打个勾（不加边框）
@@ -349,7 +223,7 @@ struct PeggedView: View {
                         .background(on ? Circle().fill(Color(nsColor: WarmPalette.accent)) : nil)
                         .glassFrame(circle: true)
                         .position(x: frame.midX, y: frame.midY)
-                        .opacity(hovering && !dragging && model.gifProgress[item.id] == nil ? 1 : 0)
+                        .opacity(hovering && !dragging ? 1 : 0)
                         .scaleEffect(hovering ? 1 : 0.6)
                     }
                 }

@@ -87,10 +87,8 @@ final class ThumbnailManager {
     }
 
     /// 录屏完成后显示录屏缩略图（封面取视频第一帧）
-    /// - Parameters:
-    ///   - screen: 录制所在的屏幕
-    ///   - exportGIF: 显示后立即开始导出 GIF（菜单「将录屏转为 GIF…」）
-    func showRecording(_ url: URL, on screen: NSScreen?, exportGIF: Bool = false) async {
+    /// - Parameter screen: 录制所在的屏幕
+    func showRecording(_ url: URL, on screen: NSScreen?) async {
         let screen = screen ?? NSScreen.main ?? NSScreen.screens[0]
         let scale = screen.backingScaleFactor
         let asset = AVURLAsset(url: url)
@@ -128,7 +126,6 @@ final class ThumbnailManager {
         }
         configureFileActions(entry, url: url)
         present(entry)
-        if exportGIF { startGIFExport(entry, video: url, duration: seconds) }
     }
 
     // MARK: - GIF
@@ -210,10 +207,12 @@ final class ThumbnailManager {
             entry.view.showCopied()
         }
         view.onDelete = { [weak self, weak entry] in
-            // 按设置放进废纸篓（默认，能放回来）或永久删除
+            // 放进废纸篓，能放回来
             guard let entry else { return }
             VideoPreviewWindowController.close(for: url)
-            RecordingFiles.delete([url])
+            NSWorkspace.shared.recycle([url]) { _, error in
+                if let error { Log.capture.error("移到废纸篓失败：\(error.localizedDescription, privacy: .public)") }
+            }
             self?.dismiss(entry)
         }
     }

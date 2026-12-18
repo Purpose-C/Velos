@@ -46,7 +46,7 @@ Velos（βέλος）在希腊语里是「箭」——像箭一样快、准地�
 | **长截图** | 框选后点工具栏的剪刀按钮，滚动页面，Velos 边滚边拼接；标题栏、输入框只出现一次；不改动你的滚动（鼠标、触控板、滚动工具都照常），滚得太快跟丢时自动接回；也可以点「自动滚动」让它匀速慢慢滚。 |
 | **录屏** <kbd>⌥S</kbd> · 全屏 <kbd>⌥⇧S</kbd> | 区域或全屏，系统声音和麦克风混成一条音轨，可暂停；倒计时、点击高亮、导出 GIF。录制中照样能截图、翻译，并一起录进视频。 |
 | **截屏翻译** <kbd>⌥D</kbd> · 全屏 <kbd>⌥⇧D</kbd> | 框选文字，松开鼠标就离线识别、用 Apple 翻译离线翻译；全屏快捷键直接识别整块屏幕；单个单词查系统词典。也可以接入自己的翻译服务（腾讯、火山、百度、DeepL、OpenAI 兼容大模型等）。 |
-| **晾衣绳** <kbd>⌥F</kbd> | 截完的图、录完的屏飞到屏幕顶上的一根绳子上挂好，平时藏在菜单栏后面；按住 <kbd>⌥</kbd> 把鼠标移到屏幕最上面就滑下来。卡片上复制、存文件、钉在绳上，空格快速查看，拖进任何 App 就发过去，⌘Z 放回取下的。 |
+| **晾衣绳** <kbd>⌥F</kbd> | 刚截的图飞到屏幕顶上的一根绳子上挂好，暂时放在手边；平时藏在菜单栏后面，按住 <kbd>⌥</kbd> 把鼠标移到屏幕最上面就滑下来。单击复制，空格预览，拖进任何 App 就发过去。 |
 
 ## 安装
 
@@ -95,4 +95,4 @@ open build/Velos.app
 
 ## 致谢
 
-晾衣绳来自 [@alejandrobujan](https://github.com/alejandrobujan) 的开源项目 [Tendedero](https://github.com/alejandrobujan/tendedero)（[tendedero.app](https://tendedero.app/)）：绳子、卡片、飞上去的动画、晃动和声音的设计都出自 Alejandro Buján，Velos 移植、改写了它的代码（MIT）。部分功能（照片大小、保留数量、多选、接收剪贴板）参考了它的修改分支 [Picline](https://github.com/Xinguangcuican/Picline)。详见 [第三方代码声明](THIRD_PARTY_NOTICES.md)。谢谢！
+晾衣绳来自 [@alejandrobujan](https://github.com/alejandrobujan) 的开源项目 [Tendedero](https://github.com/alejandrobujan/tendedero)（[tendedero.app](https://tendedero.app/)）：绳子、卡片、飞上去的动画、晃动和声音的设计都出自 Alejandro Buján，Velos 移植、改写了它的代码（MIT）。部分功能（多选、共享、晃动和风）参考了它的修改分支 [Picline](https://github.com/Xinguangcuican/Picline)。详见 [第三方代码声明](THIRD_PARTY_NOTICES.md)。谢谢！

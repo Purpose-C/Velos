@@ -36,8 +36,7 @@ struct RecordingSettingsView: View {
                 SwitchRow(title: "显示鼠标指针", isOn: $prefs.recordingShowsCursor)
                 SwitchRow(title: "高亮鼠标点击", isOn: $prefs.highlightClicks)
                 SwitchRow(title: "3 秒倒计时", isOn: $prefs.recordingCountdown)
-                SwitchRow(title: prefs.clotheslineEnabled ? "录完放下晾衣绳" : "录完显示缩略图",
-                          isOn: $prefs.recordingShowThumbnail)
+                SwitchRow(title: "录完显示缩略图", isOn: $prefs.recordingShowThumbnail)
             }
 
             SettingsSection(title: "GIF") {
@@ -47,10 +46,6 @@ struct RecordingSettingsView: View {
                 SettingsRow(title: "最大宽度") {
                     GlassSegmented(options: GIFMaxWidth.allCases.map { ($0, $0 == .original ? "原宽" : "\($0.rawValue)") },
                                   selection: $prefs.gifMaxWidth)
-                }
-                SettingsRow(title: "把录屏转成 GIF") {
-                    Button("选择…") { GIFConversion.chooseAndConvert() }
-                        .buttonStyle(CapsuleButtonStyle())
                 }
             }
         }

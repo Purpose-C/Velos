@@ -1,12 +1,12 @@
 // 晾衣绳的设计和部分代码移植自 Tendedero（https://github.com/alejandrobujan/tendedero）和它的修改分支
-// Picline（https://github.com/Xinguangcuican/Picline）的 Line：多选（⇧ 连选、⌘ 加选）、保留数量与滚动、钉住、打开。
+// Picline（https://github.com/Xinguangcuican/Picline）的 Line：多选（⇧ 连选、⌘ 加选）、钉住、打开。
 // Copyright (c) 2026 Alejandro Buján，MIT 许可证（全文见仓库根目录 THIRD_PARTY_NOTICES.md）。
 // 这里改成以 Velos 的「最近截图」为数据，界面换成 Velos 的样子。
 
 import AppKit
 import Combine
 
-/// 绳上挂的一张截图（或一段录屏）
+/// 绳上挂的一张截图
 struct ClotheslineItem: Identifiable, Equatable {
     let entry: ScreenshotHistory.Entry
     let thumb: NSImage
@@ -15,44 +15,20 @@ struct ClotheslineItem: Identifiable, Equatable {
 
     var id: URL { entry.url }
     var pinned: Bool { entry.pinned }
-    var isRecording: Bool { entry.isRecording }
-    var isGIF: Bool { entry.isGIF }
-    /// 录屏、GIF：存的是替身，没法钉到屏幕
-    var isLinked: Bool { entry.isLinked }
 
     static func == (a: ClotheslineItem, b: ClotheslineItem) -> Bool {
         a.id == b.id && a.thumb === b.thumb && a.pinned == b.pinned
     }
 }
 
-/// 照片挂多大（设置里选，默认中）
-enum ClotheslineSize: String, CaseIterable, Identifiable {
-    case small, medium, large
-    var id: Self { self }
-    var title: String {
-        switch self {
-        case .small: "小"
-        case .medium: "中"
-        case .large: "大"
-        }
-    }
-    var scale: CGFloat {
-        switch self {
-        case .small: 0.8
-        case .medium: 1
-        case .large: 1.35
-        }
-    }
-}
-
 /// 晾衣绳上挂了什么、每张能做什么。
 /// 数据就是「最近截图」：钉住的挂在最左边，其余最新的在右边。只在绳子放下来时读缩略图，收起后释放。
-/// 绳子保留多少张：能放下几张就几张，或者设置里选的 25 / 50 / 100 张（多出来的往左滚动着看）
+/// 屏幕放得下几张就挂几张
 @MainActor
 final class ClotheslineModel: ObservableObject {
     @Published private(set) var items: [ClotheslineItem] = []
     @Published private(set) var doneIDs: Set<URL> = []
-    /// 真的存在电脑上的（截图存过文件；录屏、GIF 本来就是文件）：右键菜单里有「在访达中显示」和删除文件
+    /// 存成过文件的：右键菜单里有「在访达中显示」
     @Published private(set) var savedIDs: Set<URL> = []
     /// 刚做完的事在卡片下面显示的小标签（「已复制」「已存好」）
     private(set) var doneText = "已复制"
@@ -64,24 +40,15 @@ final class ClotheslineModel: ObservableObject {
     @Published var revealed = false
     /// 一阵风：绳子放下来时照片轻轻晃一下
     @Published private(set) var gust = 0
-    /// 拖着图片到了绳子上：显示「松手挂到这里」
-    @Published var catching = false
     /// 正在从截图位置飞过来的那张：真卡片先藏着，飞到了再出现
     @Published var flyingID: URL?
     /// 第一次使用：绳子自己放下来，写一句怎么用（这时的提示文字）
     @Published var coachingText: String?
-    /// 往左滚了多远（点）：0 是最新的那头；保留数量多于屏幕放得下时才能滚
-    @Published var scroll: CGFloat = 0
-    /// 正在导出 GIF 的录屏和进度（0~1），卡片上显示「正在生成 GIF 42%」
-    @Published private(set) var gifProgress: [URL: Double] = [:]
-    private var gifTasks: [URL: Task<Void, Never>] = [:]
 
     /// 各张卡片的位置（窗口坐标，左上角为原点），由视图上报。面板只在鼠标在卡片上时接收点击，其余地方点击穿透
     var hitRects: [URL: CGRect] = [:]
     /// 屏幕上一次放得下几张
     var visibleCount = 8
-    /// 绳上最多挂几张（不算钉住的）：能放下几张就几张，或设置里选的数量
-    var maxItems = 8
 
     /// ⇧ 连选从哪张量起：上一次单独选上的那张
     private var anchorID: URL?
@@ -96,7 +63,7 @@ final class ClotheslineModel: ObservableObject {
         let pinned = all.filter(\.pinned).sorted {
             (order.firstIndex(of: $0.url.lastPathComponent) ?? 0) < (order.firstIndex(of: $1.url.lastPathComponent) ?? 0)
         }
-        let loose = Array(all.filter { !$0.pinned }.prefix(maxItems).reversed())
+        let loose = Array(all.filter { !$0.pinned }.prefix(visibleCount).reversed())
         let known = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         items = (pinned + loose).compactMap { entry in
             if let old = known[entry.url], old.pinned == entry.pinned { return old }
@@ -105,16 +72,13 @@ final class ClotheslineModel: ObservableObject {
             return ClotheslineItem(entry: entry, thumb: thumb, tilt: Self.tilt(for: entry.url))
         }
         selectedIDs.formIntersection(items.map(\.id))
-        refreshSaved(watch: false)   // 读一遍是因为「最近截图」变了：控制器那边已经换过要看的文件夹
-        scroll = min(scroll, maxScroll)
+        refreshSaved()
     }
 
     /// 重新看哪些存过文件
-    /// - Parameter watch: 顺便让控制器看着新存的文件所在的文件夹（「存文件」之后）
-    private func refreshSaved(watch: Bool = true) {
+    private func refreshSaved() {
         let saved = Set(ScreenshotHistory.shared.savedFiles(for: items.map(\.entry)).keys)
         if saved != savedIDs { savedIDs = saved }
-        if watch { ClotheslineController.shared.refreshFileWatch() }
     }
 
     /// 这一张的图改过了：下次 reload 重新读它的缩略图
@@ -129,10 +93,8 @@ final class ClotheslineModel: ObservableObject {
         selectedIDs = []
         doneIDs = []
         anchorID = nil
-        scroll = 0
     }
 
-    var isEmpty: Bool { items.isEmpty }
     /// 最左边钉住的有几张
     var pinnedLead: Int { items.prefix { $0.pinned }.count }
 
@@ -145,18 +107,6 @@ final class ClotheslineModel: ObservableObject {
 
     /// 一阵风：卡片轻轻晃一下
     func breeze() { gust += 1 }
-
-    // MARK: - 滚动（保留数量多于屏幕放得下时）
-
-    private var maxScroll: CGFloat {
-        CGFloat(max(0, items.count - visibleCount)) * ClotheslineLayout.spacing
-    }
-
-    /// 双指左右滑、鼠标滚轮：往左看更早的
-    func scroll(by delta: CGFloat) {
-        let next = min(maxScroll, max(0, scroll + delta))
-        if next != scroll { scroll = next }
-    }
 
     // MARK: - 选择（移植自 Picline 的 Line.select）
 
@@ -187,7 +137,7 @@ final class ClotheslineModel: ObservableObject {
 
     // MARK: - 操作
 
-    /// 单击：复制。一张图片复制成图片（无损 PNG），录屏或几张时复制成文件（聊天软件里粘贴就是这几个）
+    /// 单击：复制。一张复制成图片（无损 PNG），几张时复制成文件（聊天软件里粘贴就是这几个）
     func copy(_ id: URL) {
         let photos = targets(id)
         guard !photos.isEmpty else { return }
@@ -200,7 +150,6 @@ final class ClotheslineModel: ObservableObject {
             pasteboard.writeObjects(urls.map { url in
                 let item = NSPasteboardItem()
                 item.setString(url.absoluteString, forType: .fileURL)
-                item.setString("1", forType: ClipboardWatcher.ownType)
                 return item
             })
             Log.capture.notice("晾衣绳：复制了 \(urls.count) 张")
@@ -221,12 +170,6 @@ final class ClotheslineModel: ObservableObject {
         }
     }
 
-    /// 右键「快速查看」：用系统的快速查看打开，一直开着（再按空格或 Esc 关上）
-    func quickLook(_ id: URL) {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        ClotheslineQuickLook.shared.show(items.map(\.entry), at: index)
-    }
-
     /// 右键「打开」：用默认的 App 打开（图片一般是「预览」），选中几张就一起打开
     func open(_ id: URL) {
         let urls = targets(id).compactMap { ScreenshotHistory.shared.sharingFile(for: $0.entry) }
@@ -238,55 +181,12 @@ final class ClotheslineModel: ObservableObject {
         targets(id).compactMap { ScreenshotHistory.shared.sharingFile(for: $0.entry) }
     }
 
-    /// 录屏导出 GIF（原来录屏缩略图上的「GIF」）：卡片上显示进度，GIF 存在录屏旁边，做好后也挂到绳上
-    func exportGIF(_ id: URL) {
-        guard let item = items.first(where: { $0.id == id }), item.isRecording, gifTasks[id] == nil else { return }
-        let video = item.entry.fileURL
-        let prefs = Preferences.shared
-        let options = GIFExporter.Options(fps: prefs.gifFrameRate.rawValue, maxWidth: prefs.gifMaxWidth.rawValue)
-        gifProgress[id] = 0
-        gifTasks[id] = Task { @MainActor [weak self] in
-            defer {
-                self?.gifProgress[id] = nil
-                self?.gifTasks[id] = nil
-            }
-            do {
-                let gif = try await GIFExporter.export(video: video, options: options) { fraction in
-                    // 进度从后台线程报上来：交给主线程上的晾衣绳更新卡片
-                    Task { @MainActor in ClotheslineController.shared.gifProgressChanged(id, fraction) }
-                }
-                Log.capture.notice("晾衣绳：GIF 已导出 \(gif.lastPathComponent, privacy: .public)")
-                ScreenshotHistory.shared.recordLinked(gif)
-            } catch is CancellationError {
-                Log.capture.notice("晾衣绳：GIF 导出已取消")
-            } catch {
-                Log.capture.error("晾衣绳：GIF 导出失败 \(error.localizedDescription, privacy: .public)")
-                NSSound.beep()
-            }
-        }
-    }
-
-    /// 导出 GIF 的进度（还在导出时才更新）
-    func updateGIFProgress(_ id: URL, _ fraction: Double) {
-        if gifProgress[id] != nil { gifProgress[id] = fraction }
-    }
-
-    /// 删除录屏、GIF 本身（按设置放进废纸篓或永久删除）
-    func trashOriginal(_ id: URL) {
-        let photos = targets(id).filter { savedIDs.contains($0.id) }
-        guard !photos.isEmpty else { return }
-        for photo in photos { gifTasks[photo.id]?.cancel() }
-        SoundEffects.play(.trash)
-        take(photos)
-        ScreenshotHistory.shared.deleteOriginals(photos.map(\.entry))
-    }
-
     /// 保存到截图文件夹（按设置的格式），原来缩略图上的「保存」
     func save(_ id: URL) {
-        let photos = targets(id).filter { !$0.isLinked }
+        let photos = targets(id)
         for item in photos {
             guard let capture = capture(of: item) else { continue }
-            // 存好后右键菜单里多出「在访达中显示」「移到废纸篓」
+            // 存好后右键菜单里多出「在访达中显示」
             ScreenshotOutput.save(capture) { [weak self] _ in self?.refreshSaved() }
         }
         if !photos.isEmpty { showDone("已存好", on: photos) }
@@ -304,7 +204,7 @@ final class ClotheslineModel: ObservableObject {
     }
 
     func reveal(_ id: URL) {
-        let urls = targets(id).compactMap { ScreenshotHistory.shared.savedFile(for: $0.entry) }
+        let urls = Array(ScreenshotHistory.shared.savedFiles(for: targets(id).map(\.entry)).values)
         if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
 
@@ -342,7 +242,6 @@ final class ClotheslineModel: ObservableObject {
     /// 从绳上拿下来（带动画，由视图的 transition 播放）
     private func take(_ photos: [ClotheslineItem]) {
         let ids = Set(photos.map(\.id))
-        for id in ids { gifTasks[id]?.cancel() }
         selectedIDs.subtract(ids)
         if let anchorID, ids.contains(anchorID) { self.anchorID = nil }
         items.removeAll { ids.contains($0.id) }

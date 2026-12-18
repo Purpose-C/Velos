@@ -75,12 +75,12 @@ final class Preferences: ObservableObject {
         case screenshotCopyToClipboard, screenshotSaveToFile, screenshotShowThumbnail, hideThumbnailAfterPaste
         case recordingResolution, recordingFrameRate, videoCodec, videoQuality
         case recordSystemAudio, recordMicrophone, microphoneDeviceID, recordingShowsCursor
-        case recordingCountdown, highlightClicks, recordingShowThumbnail, recordingDeleteForever
+        case recordingCountdown, highlightClicks, recordingShowThumbnail
         case gifFrameRate, gifMaxWidth
         case screenshotHotkey, recordingHotkey, translateHotkey
         case screenshotFullHotkey, recordingFullHotkey, translateFullHotkey
         case windowShadow, windowCorners
-        case clotheslineHotkey, clotheslineEnabled, clotheslineHover, clotheslineSize, clotheslineKeep, clotheslineClipboard, clotheslineModifier
+        case clotheslineHotkey, clotheslineEnabled, clotheslineHover
         case ocrSmartLayout, ocrDetectsQRCodes, ocrPreferredLanguage, translateWindowPinnedByDefault
         case enabledEngines, defaultEngine, llmPrompt
         case defaultTargetLanguage, translateAutoCopy, speechRate
@@ -122,15 +122,6 @@ final class Preferences: ObservableObject {
     @Published var clotheslineEnabled: Bool { didSet { Self.save(clotheslineEnabled, .clotheslineEnabled) } }
     /// 按住 ⌥ 把鼠标移到屏幕最上面时放下晾衣绳
     @Published var clotheslineHover: Bool { didSet { Self.save(clotheslineHover, .clotheslineHover) } }
-    /// 绳上照片的大小（ClotheslineSize 的 rawValue：small / medium / large）
-    @Published var clotheslineSize: String { didSet { Self.save(clotheslineSize, .clotheslineSize) } }
-    /// 绳上保留几张：0 是屏幕放得下几张就几张，否则 25 / 50 / 100（多出来的滚动着看）
-    @Published var clotheslineKeep: Int { didSet { Self.save(clotheslineKeep, .clotheslineKeep) } }
-    /// 按住哪个键把鼠标移到最上面时放下晾衣绳（ClotheslineModifier 的 rawValue，默认 option）
-    @Published var clotheslineModifier: String { didSet { Self.save(clotheslineModifier, .clotheslineModifier) } }
-    /// 接收剪贴板图片：别的软件里复制的图片也挂上绳（默认关）
-    @Published var clotheslineClipboard: Bool { didSet { Self.save(clotheslineClipboard, .clotheslineClipboard) } }
-
 
     // MARK: 录屏
     @Published var recordingResolution: RecordingResolution { didSet { Self.save(recordingResolution.rawValue, .recordingResolution) } }
@@ -147,8 +138,6 @@ final class Preferences: ObservableObject {
     @Published var highlightClicks: Bool { didSet { Self.save(highlightClicks, .highlightClicks) } }
     /// 录制完成后在屏幕角落显示缩略图
     @Published var recordingShowThumbnail: Bool { didSet { Self.save(recordingShowThumbnail, .recordingShowThumbnail) } }
-    /// 删除录屏、GIF 时永久删除（默认关：放进废纸篓，还能放回来）
-    @Published var recordingDeleteForever: Bool { didSet { Self.save(recordingDeleteForever, .recordingDeleteForever) } }
     @Published var gifFrameRate: GIFFrameRate { didSet { Self.save(gifFrameRate.rawValue, .gifFrameRate) } }
     @Published var gifMaxWidth: GIFMaxWidth { didSet { Self.save(gifMaxWidth.rawValue, .gifMaxWidth) } }
 
@@ -213,10 +202,6 @@ final class Preferences: ObservableObject {
         windowCorners = Self.load(.windowCorners, true)
         clotheslineEnabled = Self.load(.clotheslineEnabled, true)
         clotheslineHover = Self.load(.clotheslineHover, true)
-        clotheslineSize = Self.load(.clotheslineSize, ClotheslineSize.medium.rawValue)
-        clotheslineKeep = Self.load(.clotheslineKeep, 0)
-        clotheslineClipboard = Self.load(.clotheslineClipboard, false)
-        clotheslineModifier = Self.load(.clotheslineModifier, "option")
 
         recordingResolution = Self.loadEnum(.recordingResolution, RecordingResolution.native)
         recordingFrameRate = Self.loadEnum(.recordingFrameRate, RecordingFrameRate.fps60)
@@ -229,7 +214,6 @@ final class Preferences: ObservableObject {
         recordingCountdown = Self.load(.recordingCountdown, true)
         highlightClicks = Self.load(.highlightClicks, false)
         recordingShowThumbnail = Self.load(.recordingShowThumbnail, true)
-        recordingDeleteForever = Self.load(.recordingDeleteForever, false)
         gifFrameRate = Self.loadEnum(.gifFrameRate, GIFFrameRate.fps15)
         gifMaxWidth = Self.loadEnum(.gifMaxWidth, GIFMaxWidth.w960)
 
@@ -274,11 +258,10 @@ final class Preferences: ObservableObject {
         sync(\.imageFormat); sync(\.jpegQuality); sync(\.screenshotIncludesCursor); sync(\.screenshotSaveAs1x)
         sync(\.screenshotCornerRadius); sync(\.screenshotCopyToClipboard); sync(\.screenshotSaveToFile)
         sync(\.screenshotShowThumbnail); sync(\.hideThumbnailAfterPaste); sync(\.windowShadow); sync(\.windowCorners)
-        sync(\.clotheslineEnabled); sync(\.clotheslineHover); sync(\.clotheslineSize); sync(\.clotheslineKeep)
-        sync(\.clotheslineClipboard); sync(\.clotheslineModifier)
+        sync(\.clotheslineEnabled); sync(\.clotheslineHover)
         sync(\.recordingResolution); sync(\.recordingFrameRate); sync(\.videoCodec); sync(\.videoQuality)
         sync(\.recordSystemAudio); sync(\.recordMicrophone); sync(\.microphoneDeviceID); sync(\.recordingShowsCursor)
-        sync(\.recordingCountdown); sync(\.highlightClicks); sync(\.recordingShowThumbnail); sync(\.recordingDeleteForever); sync(\.gifFrameRate); sync(\.gifMaxWidth)
+        sync(\.recordingCountdown); sync(\.highlightClicks); sync(\.recordingShowThumbnail); sync(\.gifFrameRate); sync(\.gifMaxWidth)
         sync(\.ocrSmartLayout); sync(\.ocrDetectsQRCodes); sync(\.enabledEngines); sync(\.defaultEngine); sync(\.llmPrompt)
         sync(\.translateWindowPinnedByDefault); sync(\.ocrPreferredLanguage); sync(\.defaultTargetLanguage)
         sync(\.translateAutoCopy); sync(\.speechRate)

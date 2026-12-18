@@ -566,7 +566,8 @@ enum DebugFeatureTest {
         // 导出中关闭 = 取消，不留下 GIF
         thumbnails.debugDismissAll()
         try? FileManager.default.removeItem(at: gifURL)
-        await thumbnails.showRecording(video, on: screen, exportGIF: true)
+        await thumbnails.showRecording(video, on: screen)
+        thumbnails.debugNewestView?.onGIF?()
         try? await Task.sleep(for: .milliseconds(30))
         let cancelling = thumbnails.debugNewestIsExporting
         thumbnails.debugDismissAll()

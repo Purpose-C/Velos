@@ -1322,7 +1322,7 @@ enum DebugUITest {
                 }
             }
         }
-        check("最近截图：最多留 \(ScreenshotHistory.limit) 张", ScreenshotHistory.entries().count == ScreenshotHistory.limit,
+        check("最近截图：最多留 \(ScreenshotHistory.retention) 张", ScreenshotHistory.entries().count == ScreenshotHistory.retention,
               "\(ScreenshotHistory.entries().count) 张")
         ScreenshotHistory.shared.clear()
         try? await Task.sleep(for: .milliseconds(300))
