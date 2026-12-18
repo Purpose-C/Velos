@@ -21,6 +21,7 @@ enum WindowList {
               let primaryHeight = NSScreen.screens.first?.frame.height else { return [] }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let maxLayer = Int(CGWindowLevelForKey(.screenSaverWindow))
+        let screens = NSScreen.screens.map(\.frame)
 
         return infos.compactMap { info -> DetectedWindow? in
             let number = info[kCGWindowNumber as String] as? CGWindowID ?? 0
@@ -34,7 +35,15 @@ enum WindowList {
                   bounds.width >= 4, bounds.height >= 4 else { return nil }
             // CoreGraphics 坐标原点在主屏左上角，AppKit 在主屏左下角，翻转 y
             let frame = CGRect(x: bounds.minX, y: primaryHeight - bounds.maxY, width: bounds.width, height: bounds.height)
+            guard !isScreenOverlay(frame, layer: layer, screens: screens) else { return nil }
             return DetectedWindow(frame: frame, id: number, isAppWindow: layer == 0 && !isOwn)
         }
+    }
+
+    /// 铺满整块屏幕的浮层，不是窗口：程序坞不自动隐藏时，它一直有一个和屏幕一样大的透明窗口盖在所有 App 上面，
+    /// 不跳过的话鼠标指着哪里认出来的都是它，点窗口变成截整个屏幕。
+    /// 普通窗口（层级 0，包括全屏的 App）再大也算窗口
+    static func isScreenOverlay(_ frame: CGRect, layer: Int, screens: [CGRect]) -> Bool {
+        layer > 0 && screens.contains { frame.width >= $0.width - 2 && frame.height >= $0.height - 2 && frame.intersects($0) }
     }
 }
