@@ -28,4 +28,24 @@ import Testing
         #expect(ClotheslineLayout.ropeY(x: w / 2, width: w) > ClotheslineLayout.ropeY(x: 10, width: w))
         #expect(ClotheslineLayout.ropeY(x: 0, width: w) == ClotheslineLayout.ropeTop)
     }
+
+    @Test(arguments: [(3000, 60), (40, 3000), (1600, 20000), (800, 600), (1170, 2532), (5, 5)])
+    func 再扁再长的图_按钮也放得下(width: Int, height: Int) {
+        let photo = ClotheslineLayout.photoSize(for: CGSize(width: width, height: height))
+        #expect(photo.width >= ClotheslineLayout.photoMinSize.width - 0.01 && photo.height >= ClotheslineLayout.photoMinSize.height - 0.01)
+        #expect(photo.width <= ClotheslineLayout.photoMaxSize.width + 0.01 && photo.height <= ClotheslineLayout.photoMaxSize.height + 0.01)
+        // 两个按钮的点击范围不重叠，都在卡片里面
+        let card = CGSize(width: photo.width + CardFrame.inset * 2, height: photo.height + CardFrame.inset * 2)
+        let pin = CardButton.pinOnLine.hitRect(in: card), remove = CardButton.remove.hitRect(in: card)
+        #expect(!pin.intersects(remove))
+        #expect(CGRect(origin: .zero, size: card).contains(pin) && CGRect(origin: .zero, size: card).contains(remove))
+    }
+
+    @Test func 太长显示开头_太扁显示左边_一般的图显示整张() {
+        #expect(ClotheslineLayout.shownRect(of: CGSize(width: 800, height: 600)) == CGRect(x: 0, y: 0, width: 800, height: 600))
+        let long = ClotheslineLayout.shownRect(of: CGSize(width: 1600, height: 20000))
+        #expect(long.origin == .zero && long.width == 1600 && long.height < 3000)
+        let flat = ClotheslineLayout.shownRect(of: CGSize(width: 3000, height: 60))
+        #expect(flat.origin == .zero && flat.height == 60 && flat.width < 200)
+    }
 }

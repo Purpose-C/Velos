@@ -182,7 +182,8 @@ struct FlightView: View {
             Image(nsImage: state.image)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2))
+                .aspectRatio(contentMode: .fill)   // 太扁、太长的图一边飞一边裁成卡片的样子，不会压扁
+                .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2), alignment: .topLeading)
                 .clipShape(photoShape)
                 .overlay(photoShape.strokeBorder(Color.white.opacity(0.18 * chrome), lineWidth: 0.5))
                 .padding(inset)

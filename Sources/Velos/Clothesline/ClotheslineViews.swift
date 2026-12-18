@@ -9,6 +9,33 @@ import SwiftUI
 enum ClotheslineLayout {
     nonisolated static let photoMaxHeight: CGFloat = 104
     nonisolated static let cardWidth: CGFloat = 150
+    /// 照片最小多大：再小的话，左上角的图钉和右上角的 ✕ 会挤在一起、伸到卡片外面，点不准
+    nonisolated static let photoMinSize = CGSize(width: 64, height: 44)
+    /// 照片最大多大（卡片宽度减去两边留的空）
+    nonisolated static let photoMaxSize = CGSize(width: cardWidth - 14, height: photoMaxHeight)
+
+    /// 照片在卡片里多大：按比例放进最大尺寸。太扁、太长的图短边保持最小尺寸，多出来的裁掉不显示
+    nonisolated static func photoSize(for size: CGSize) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return photoMaxSize }
+        let aspect = shownAspect(size.width / size.height)
+        let width = min(photoMaxSize.width, photoMaxSize.height * aspect)
+        return CGSize(width: width, height: width / aspect)
+    }
+
+    /// 显示出来的宽高比：限制在最小尺寸允许的范围里
+    nonisolated private static func shownAspect(_ aspect: CGFloat) -> CGFloat {
+        min(max(aspect, photoMinSize.width / photoMaxSize.height), photoMaxSize.width / photoMinSize.height)
+    }
+
+    /// 图里显示出来的那一块（像素，左上角为原点）：太长的从顶上开始，太扁的从左边开始；一般的图就是整张
+    nonisolated static func shownRect(of size: CGSize) -> CGRect {
+        guard size.width > 0, size.height > 0 else { return .zero }
+        let aspect = size.width / size.height, shown = shownAspect(aspect)
+        return shown < aspect ? CGRect(x: 0, y: 0, width: (size.height * shown).rounded(), height: size.height)
+            : shown > aspect ? CGRect(x: 0, y: 0, width: size.width, height: (size.width / shown).rounded())
+            : CGRect(origin: .zero, size: size)
+    }
+
     nonisolated static let spacing: CGFloat = cardWidth + 24
     nonisolated static let panelHeight: CGFloat = photoMaxHeight + 106
     static let ropeTop: CGFloat = 10
@@ -170,21 +197,14 @@ struct PeggedView: View {
         .onChange(of: copied) { _, isCopied in if isCopied { nudge(3) } }
     }
 
-    /// 照片按比例放进卡片，宽图、长图都贴着边框
-    static func photoSize(for size: CGSize) -> CGSize {
-        let maxW = ClotheslineLayout.cardWidth - 14, maxH = ClotheslineLayout.photoMaxHeight
-        guard size.width > 0, size.height > 0 else { return CGSize(width: maxW, height: maxH) }
-        let scale = min(maxW / size.width, maxH / size.height)
-        return CGSize(width: size.width * scale, height: size.height * scale)
-    }
-
-    private var photoSize: CGSize { Self.photoSize(for: item.thumb.size) }
+    private var photoSize: CGSize { ClotheslineLayout.photoSize(for: item.thumb.size) }
 
     private var card: some View {
         Image(nsImage: item.thumb)
             .resizable()
             .interpolation(.high)
-            .frame(width: photoSize.width, height: photoSize.height)
+            .aspectRatio(contentMode: .fill)
+            .frame(width: photoSize.width, height: photoSize.height, alignment: .topLeading)
             // 同心圆角：照片的圆角 = 框的圆角 − 内边距
             .clipShape(RoundedRectangle(cornerRadius: CardFrame.radius - CardFrame.inset, style: .continuous))
             .overlay(

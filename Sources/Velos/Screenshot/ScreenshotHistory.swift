@@ -95,9 +95,7 @@ final class ScreenshotHistory {
             }
             let url = directory.appendingPathComponent(name)
             try png.write(to: url, options: .atomic)
-            let factor = CGFloat(max(image.width, image.height)) / CGFloat(thumbnailSize)
-            if let thumbnail = ImageEncoder.downscaled(image, by: max(1, factor)),
-               let data = ImageEncoder.encode(thumbnail, format: .png, quality: 1, scale: 2) {
+            if let data = thumbnail(of: image) {
                 try data.write(to: thumbnailURL(for: url), options: .atomic)
             }
             if let hash { hashes[name] = hash }
@@ -108,6 +106,16 @@ final class ScreenshotHistory {
             postChange()
         } catch {
             Log.capture.error("最近截图写入失败：\(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// 卡片上的缩略图（PNG）：太扁、太长的图只留显示出来的那一块，缩小后才清楚
+    nonisolated static func thumbnail(of image: CGImage) -> Data? {
+        let shown = ClotheslineLayout.shownRect(of: CGSize(width: image.width, height: image.height))
+        guard let part = image.cropping(to: shown) else { return nil }
+        let factor = CGFloat(max(part.width, part.height)) / CGFloat(thumbnailSize)
+        return ImageEncoder.downscaled(part, by: max(1, factor)).flatMap {
+            ImageEncoder.encode($0, format: .png, quality: 1, scale: 2)
         }
     }
 
@@ -359,9 +367,7 @@ final class ScreenshotHistory {
         Task.detached(priority: .userInitiated) {
             do {
                 try png.write(to: entry.url, options: .atomic)
-                let factor = CGFloat(max(image.width, image.height)) / CGFloat(Self.thumbnailSize)
-                if let thumbnail = ImageEncoder.downscaled(image, by: max(1, factor)),
-                   let data = ImageEncoder.encode(thumbnail, format: .png, quality: 1, scale: 2) {
+                if let data = Self.thumbnail(of: image) {
                     try data.write(to: entry.thumbnailURL, options: .atomic)
                 }
                 Self.updateHash(for: entry.url.lastPathComponent, image: image)
