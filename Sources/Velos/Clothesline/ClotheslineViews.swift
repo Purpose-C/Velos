@@ -2,7 +2,7 @@
 // 以及它的修改分支 Picline（https://github.com/Xinguangcuican/Picline）。
 // Copyright (c) 2026 Alejandro Buján，MIT 许可证（全文见仓库根目录 THIRD_PARTY_NOTICES.md）。
 // 卡片的层次（窗口浮在玻璃框里、两层影子、照片边上的细线）照 Tendedero 的网站 https://tendedero.app 的 css/site.css。
-// 改动：去掉了搜索、文字便签；选中只在右上角打勾；夹子是 Velos 的杏色；文字改成中文。
+// 改动：去掉了搜索、文字便签；选中只在右上角打勾；文字改成中文。
 
 import SwiftUI
 
@@ -447,7 +447,7 @@ extension View {
     }
 }
 
-/// 夹子：杏色的小金属夹，夹住绳子的地方有一道缝；钉住的是深灰色（一眼看出哪些不会被挤掉）
+/// 夹子：银色的小金属夹，夹住绳子的地方有一道缝；钉住的是深灰色（一眼看出哪些不会被挤掉）
 struct Clothespin: View {
     var pinned = false
 
@@ -462,11 +462,10 @@ struct Clothespin: View {
 
     private let metal = LinearGradient(
         stops: [
-            // 铝色的夹子（像 Mac 的机身）
-            .init(color: Color(red: 0.93, green: 0.70, blue: 0.52), location: 0),
-            .init(color: Color(red: 1.00, green: 0.88, blue: 0.76), location: 0.35),
-            .init(color: Color(red: 0.96, green: 0.78, blue: 0.62), location: 0.65),
-            .init(color: Color(red: 0.85, green: 0.60, blue: 0.43), location: 1),
+            .init(color: Color(white: 0.70), location: 0),
+            .init(color: Color(white: 0.93), location: 0.35),
+            .init(color: Color(white: 0.82), location: 0.65),
+            .init(color: Color(white: 0.62), location: 1),
         ],
         startPoint: .leading, endPoint: .trailing)
 
