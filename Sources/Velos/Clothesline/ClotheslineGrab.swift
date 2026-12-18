@@ -7,13 +7,13 @@ import AppKit
 import SwiftUI
 
 /// 每张照片接 AppKit 的拖放，拖进任何 App 都是真正的文件：
-/// - 鼠标停在卡片上出现按钮：左上 钉在绳上，右上 ✕ 取下
+/// - 鼠标停在卡片上，左上角出现 ✕（取下）；钉住的是「取消钉住」
 /// - 单击：复制（点在选中的几张之一上，复制选中的全部）
 /// - ⌘ 单击：加选 / 取消一张；⇧ 单击：从上次选的那张一路选到这张
 /// - 鼠标停在卡片上按空格：快速查看（按住看、松开关；点按一直开着，再点按关上）
 /// - 拖进 App、访达、桌面：放下了，它就从绳上走了、挂在那边；没地方接收就飞回绳上。选中几张时一起拖走
-/// - 拖到废纸篓、点右上角 ✕：取下
-/// - 右键：只放不开菜单做不到的——打开、共享、保存到文件、在访达中显示、钉到屏幕、全部取下
+/// - 拖到废纸篓、点左上角 ✕：取下
+/// - 右键：只放不开菜单做不到的——钉在绳上、打开、共享、保存到文件、在访达中显示、钉到屏幕、全部取下
 struct ClotheslineGrabArea: NSViewRepresentable {
     let item: ClotheslineItem
     let model: ClotheslineModel
@@ -40,11 +40,10 @@ struct ClotheslineGrabArea: NSViewRepresentable {
             model.copy(id)
             model.clearSelection()
         }
-        view.onButton = { button in
-            switch button {
-            case .remove: model.remove(id)
-            case .pinOnLine: model.setPinnedOnLine(id, !(model.items.first { $0.id == id }?.pinned ?? false))
-            }
+        view.isPinned = item.pinned
+        view.onCornerButton = {
+            // 钉住的先取消钉住，不会一下就取下（和 Tendedero 一样）
+            if model.items.first(where: { $0.id == id })?.pinned == true { model.setPinnedOnLine(id, false) } else { model.remove(id) }
         }
         view.onDragStart = {
             model.draggingID = id
@@ -74,7 +73,12 @@ struct ClotheslineGrabArea: NSViewRepresentable {
             }
             // 存成过文件的有几张
             let savedCount = targets.filter { model.savedIDs.contains($0.id) }.count
-            // 不开菜单就能做的不放这里：复制（单击）、快速查看（空格）、钉在绳上（左上图钉）、取下（✕、Delete）、撤销取下（⌘Z）
+            // 不开菜单就能做的不放这里：复制（单击）、快速查看（空格）、取下和取消钉住（左上角）、撤销取下（⌘Z）
+            if targets.contains(where: { !$0.pinned }) {
+                menu.addItem(ClosureMenuItem("钉在绳上") { model.setPinnedOnLine(id, true) })
+            } else if count > 1 {
+                menu.addItem(ClosureMenuItem("取消钉住") { model.setPinnedOnLine(id, false) })
+            }
             menu.addItem(ClosureMenuItem("打开") { model.open(id) })
             let share = ClosureMenuItem("共享…") { view?.showSharePicker() }
             share.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
@@ -84,6 +88,8 @@ struct ClotheslineGrabArea: NSViewRepresentable {
             if savedCount > 0 { menu.addItem(ClosureMenuItem("在访达中显示") { model.reveal(id) }) }
             menu.addItem(ClosureMenuItem("钉到屏幕") { model.pinToScreen(id) })
             menu.addItem(.separator())
+            // 钉住的左上角是「取消钉住」，直接取下放在这里
+            if targets.contains(where: \.pinned) { menu.addItem(ClosureMenuItem("取下") { model.remove(id) }) }
             menu.addItem(ClosureMenuItem("全部取下") { model.removeAll() })
             return menu
         }
@@ -105,8 +111,9 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
     var onSelect: (Bool) -> Void = { _ in }
     var onPlainPress: () -> Void = {}
     var onPlainClick: () -> Void = {}
-    /// 点了卡片上的哪个按钮
-    var onButton: (CardButton) -> Void = { _ in }
+    /// 点了左上角的按钮
+    var onCornerButton: () -> Void = {}
+    var isPinned = false { didSet { if isPinned != oldValue { needsLayout = true } } }   // 提示文字跟着变
     var onDragStart: () -> Void = {}
     var onDragEnd: () -> Void = {}
     var onTrash: () -> Void = {}
@@ -115,31 +122,27 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
 
     private var downPoint: NSPoint?
     private var startedDrag = false
-    private var pressedButton: CardButton?
+    private var pressedCorner = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// 鼠标按在哪个按钮上（按钮画在 SwiftUI 的卡片上，点击由这里按同样的位置判断）
-    private func button(at event: NSEvent) -> CardButton? {
+    /// 鼠标是不是按在左上角的按钮上（按钮画在 SwiftUI 的卡片上，点击由这里按同样的位置判断）
+    private func isOnCorner(_ event: NSEvent) -> Bool {
         let p = convert(event.locationInWindow, from: nil)
-        // CardButton 的位置以左上角为原点
-        let topLeft = CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)
-        return CardButton.allCases.first { $0.hitRect(in: bounds.size).contains(topLeft) }
+        return CornerButton.hitRect.contains(CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y))
     }
 
-    /// 按钮上的提示文字（「钉在绳上」「取下」）
+    /// 按钮上的提示文字
     override func layout() {
         super.layout()
         removeAllToolTips()
-        for button in CardButton.allCases {
-            let frame = button.frame(in: bounds.size)
-            let rect = isFlipped ? frame : CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height)
-            addToolTip(rect, owner: button.help as NSString, userData: nil)
-        }
+        let frame = CornerButton.frame
+        let rect = isFlipped ? frame : CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height)
+        addToolTip(rect, owner: (isPinned ? "取消钉住" : "取下") as NSString, userData: nil)
     }
 
     override func mouseDown(with event: NSEvent) {
-        pressedButton = nil
+        pressedCorner = false
         let modifiers = event.modifierFlags.intersection([.shift, .command])
         if !modifiers.isEmpty {
             downPoint = nil
@@ -147,9 +150,9 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
             return
         }
         onPlainPress()
-        if let button = button(at: event) {
+        if isOnCorner(event) {
             downPoint = nil
-            pressedButton = button
+            pressedCorner = true
             return
         }
         downPoint = event.locationInWindow
@@ -183,10 +186,10 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
 
     override func mouseUp(with event: NSEvent) {
         onPressChange(false)
-        if let pressed = pressedButton {
-            pressedButton = nil
+        if pressedCorner {
+            pressedCorner = false
             downPoint = nil
-            if button(at: event) == pressed { onButton(pressed) }
+            if isOnCorner(event) { onCornerButton() }
             return
         }
         // 单纯单击：只清掉选中（复制用右下角的按钮）
@@ -300,37 +303,13 @@ final class ClosureMenuItem: NSMenuItem {
     @objc private func fire() { handler() }
 }
 
-/// 卡片上的按钮（鼠标停在卡片上时出现）：左上 钉在绳上，右上 ✕ 取下。
-/// 其他操作（存文件、在访达中显示……）都在右键菜单里；单击卡片就是复制
-enum CardButton: CaseIterable {
-    case pinOnLine, remove
-
-    static let size: CGFloat = 26
-    static let inset: CGFloat = 4
-
-    var symbol: String {
-        switch self {
-        case .pinOnLine: Glyph.pin   // 自己画的斜着的图钉（VelosIcons.drawPin）
-        case .remove: "xmark"
-        }
-    }
-
-    @MainActor var help: String {
-        switch self {
-        case .pinOnLine: "钉在绳上"
-        case .remove: "取下"
-        }
-    }
-
-    /// 按钮在卡片里的位置（左上角为原点）
-    func frame(in card: CGSize) -> CGRect {
-        let s = Self.size, i = Self.inset
-        switch self {
-        case .pinOnLine: return CGRect(x: i, y: i, width: s, height: s)
-        case .remove: return CGRect(x: card.width - i - s, y: i, width: s, height: s)
-        }
-    }
-
-    /// 点击范围比按钮大一圈，好点
-    func hitRect(in card: CGSize) -> CGRect { frame(in: card).insetBy(dx: -3, dy: -3) }
+/// 卡片左上角的按钮（鼠标停在卡片上时出现）：✕ 取下；钉住的是「取消钉住」。大小、位置照 Tendedero。
+/// 其他操作（钉在绳上、存文件……）在右键菜单里；单击卡片就是复制
+enum CornerButton {
+    static let size: CGFloat = 20
+    static let inset: CGFloat = 3
+    /// 在卡片里的位置（左上角为原点）
+    static let frame = CGRect(x: inset, y: inset, width: size, height: size)
+    /// 点击范围：整个左上角，比按钮大一圈，好点
+    static let hitRect = CGRect(x: 0, y: 0, width: 26, height: 26)
 }

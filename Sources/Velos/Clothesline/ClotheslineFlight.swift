@@ -180,7 +180,7 @@ struct FlightView: View {
             // 玻璃框和影子：后半程淡入
             Color.clear
                 .glassFrame(cornerRadius: radius)
-                .background(CardShadow(cornerRadius: radius))
+                .background(OuterShadow(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), layers: .card))
                 .opacity(chrome)
             Group {
                 if state.floats {
@@ -188,8 +188,7 @@ struct FlightView: View {
                     Image(nsImage: state.image)
                         .resizable()
                         .interpolation(.high)
-                        .scaledToFit()
-                        .shadow(color: .black.opacity(0.22 * chrome), radius: 5 * k, y: 3 * k)
+                        .floatingWindow(progress: k)
                         .padding(EdgeInsets(top: room.top * k, leading: room.leading * k, bottom: room.bottom * k, trailing: room.trailing * k))
                         .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2))
                 } else {

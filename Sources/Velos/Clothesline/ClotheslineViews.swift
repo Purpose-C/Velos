@@ -10,14 +10,21 @@ import SwiftUI
 enum ClotheslineLayout {
     nonisolated static let photoMaxHeight: CGFloat = 104
     nonisolated static let cardWidth: CGFloat = 150
-    /// 照片最小多大：再小的话，左上角的图钉和右上角的 ✕ 会挤在一起、伸到卡片外面，点不准
+    /// 照片最小多大：再小的话看不出是哪张，左上角的 ✕ 也会伸到卡片外面，点不准
     nonisolated static let photoMinSize = CGSize(width: 64, height: 44)
     /// 照片最大多大（卡片宽度减去两边留的空）
     nonisolated static let photoMaxSize = CGSize(width: cardWidth - 14, height: photoMaxHeight)
 
     /// 照片在卡片里多大：按比例放进最大尺寸。太扁、太长的图短边保持最小尺寸，多出来的裁掉不显示
-    nonisolated static func photoSize(for size: CGSize) -> CGSize {
+    /// - Parameter floats: 浮在框里的窗口截图：四周的留边也算在最大尺寸里，卡片正好包住它，四边的空一样匀
+    nonisolated static func photoSize(for size: CGSize, floats: Bool = false) -> CGSize {
         guard size.width > 0, size.height > 0 else { return photoMaxSize }
+        if floats {
+            let room = CardFrame.floatInsets
+            let across = room.leading + room.trailing, down = room.top + room.bottom
+            let scale = min((photoMaxSize.width - across) / size.width, (photoMaxSize.height - down) / size.height)
+            return CGSize(width: size.width * scale + across, height: size.height * scale + down)
+        }
         let aspect = shownAspect(size.width / size.height)
         let width = min(photoMaxSize.width, photoMaxSize.height * aspect)
         return CGSize(width: width, height: width / aspect)
@@ -235,15 +242,14 @@ struct PeggedView: View {
         .onChange(of: copied) { _, isCopied in if isCopied { nudge(3) } }
     }
 
-    private var photoSize: CGSize { ClotheslineLayout.photoSize(for: item.thumb.size) }
+    private var photoSize: CGSize { ClotheslineLayout.photoSize(for: item.thumb.size, floats: item.floats) }
 
     /// 窗口截图（四角透明）浮在玻璃框里，四周留一点边、下面有影子，像一扇小窗口；其他截图铺满
     @ViewBuilder private var photo: some View {
         let image = Image(nsImage: item.thumb).resizable().interpolation(.high)
         if item.floats {
             image
-                .scaledToFit()
-                .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
+                .floatingWindow()
                 .padding(CardFrame.floatInsets)
                 .frame(width: photoSize.width, height: photoSize.height)
         } else {
@@ -274,27 +280,19 @@ struct PeggedView: View {
             }
             // 鼠标停在上面：稍微浮起来。按下、开始拖时大小不变（不再缩一下又弹回来，那样看着像闪了两下），
             // 拖走时只平滑地变淡一次，表示它被拿起来了
-            .background(CardShadow(cornerRadius: CardFrame.radius, lifted: lifted))
+            .background(OuterShadow(shape: RoundedRectangle(cornerRadius: CardFrame.radius, style: .continuous), layers: lifted ? .liftedCard : .card))
             .scaleEffect(lifted ? 1.035 : 1, anchor: .top)
             .opacity(dragging ? 0.45 : 1)
             .animation(.easeOut(duration: 0.2), value: dragging)
-            .overlay {
-                // 卡片上的按钮：画在这里，点击由盖在上面的 GrabView 按同样的位置处理（见 CardButton）
-                GeometryReader { geo in
-                    ForEach(CardButton.allCases, id: \.self) { button in
-                        let frame = button.frame(in: geo.size)
-                        let on = button == .pinOnLine && item.pinned
-                        Glyph(button.symbol, size: button == .remove ? 11 : 13, weight: .bold)
-                        .foregroundStyle(on ? Color.white : Color.primary)
-                        .frame(width: frame.width, height: frame.height)
-                        .background(on ? Circle().fill(Color(nsColor: WarmPalette.accent)) : nil)
-                        .glassFrame(circle: true)
-                        .position(x: frame.midX, y: frame.midY)
-                        .opacity(hovering && !dragging ? 1 : 0)
-                        .scaleEffect(hovering ? 1 : 0.6)
-                    }
-                }
-                .allowsHitTesting(false)
+            .overlay(alignment: .topLeading) {
+                // 左上角的按钮：画在这里，点击由盖在上面的 GrabView 按同样的位置处理（见 CornerButton）
+                CornerSymbol(pinned: item.pinned)
+                    .frame(width: CornerButton.size, height: CornerButton.size)
+                    .glassFrame(circle: true)
+                    .padding(CornerButton.inset)
+                    .opacity(hovering && !dragging ? 1 : 0)
+                    .scaleEffect(hovering ? 1 : 0.6)
+                    .allowsHitTesting(false)
             }
             .overlay(ClotheslineGrabArea(item: item, model: model))
             .overlay(alignment: .bottom) {
@@ -366,8 +364,10 @@ final class CardMotion: ObservableObject {
 enum CardFrame {
     static let radius: CGFloat = 16
     static let inset: CGFloat = 4
-    /// 窗口截图四周留的边：下面多留一点，给影子
-    static let floatInsets = EdgeInsets(top: 4, leading: 6, bottom: 7, trailing: 6)
+    /// 窗口截图四周留的边：上面窄、下面宽，影子落在下面
+    static let floatInsets = EdgeInsets(top: 3, leading: 6, bottom: 8, trailing: 6)
+    /// 浮着的窗口自己的圆角（窗口缩得很小，原来的圆角几乎看不出来，再切一刀）
+    static let floatRadius: CGFloat = 5
 
     /// 这张图要不要浮在框里：四个角都透明（按窗口圆角截的、拉了圆角的），而且自己不带阴影和留边。
     /// 太扁、太长、在卡片上只显示一部分的不浮：切断的那一边留着空，看着像没截全
@@ -382,68 +382,130 @@ enum CardFrame {
         return isClear(0, 0) && isClear(w - 1, 0) && isClear(0, h - 1) && isClear(w - 1, h - 1) && !isClear(w / 2, 0)
     }
 
-    /// 玻璃的底色：浅色外观偏白、深色外观偏深，后面的壁纸再花也干净
-    static let glassTint = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 58 / 255, green: 56 / 255, blue: 70 / 255, alpha: 0.45)
-            : NSColor(srgbRed: 247 / 255, green: 247 / 255, blue: 249 / 255, alpha: 0.6)
-    })
+    // 玻璃的颜色：浅色外观偏白、深色外观偏深（数值照 tendedero.app 的 --card-glass、--glass-bg 等）
+    static let cardTint = adaptive(light: (247, 247, 249, 0.72), dark: (58, 56, 70, 0.62))
+    static let buttonTint = adaptive(light: (250, 250, 252, 0.80), dark: (40, 38, 52, 0.80))
+    static let hairline = adaptive(light: (0, 0, 0, 0.10), dark: (0, 0, 0, 0.45))
+    static let buttonEdgeTop = adaptive(light: (255, 255, 255, 0.85), dark: (255, 255, 255, 0.30))
+    static let buttonEdgeBottom = adaptive(light: (255, 255, 255, 0.18), dark: (255, 255, 255, 0.05))
+    static let ink = adaptive(light: (29, 29, 31, 1), dark: (245, 245, 247, 1))
+    /// 影子带一点点蓝紫，落在玻璃上不显脏
+    static let floatShadow = Color(.sRGB, red: 22 / 255, green: 15 / 255, blue: 64 / 255)
+
+    private typealias RGBA = (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat)
+    private static func adaptive(light: RGBA, dark: RGBA) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let c = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: c.red / 255, green: c.green / 255, blue: c.blue / 255, alpha: c.alpha)
+        })
+    }
 }
 
-/// 照片边上的细线：一圈极淡的深色线，浅色的图不会和框糊在一起；里面再一道亮边
+/// 照片边上的细线：一圈极淡的深色线，浅色的图不会和框糊在一起；最外面再一道亮边
 struct PhotoEdge: View {
     let cornerRadius: CGFloat
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
-            shape.strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
+            shape.strokeBorder(Color.black.opacity(0.04), lineWidth: 1)
             shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
         }
         .allowsHitTesting(false)
     }
 }
 
-/// 卡片的影子：近处一层实一点、远处一层散一点。只画在卡片外面——玻璃是半透明的，影子垫在下面会透上来发灰
-struct CardShadow: View {
-    let cornerRadius: CGFloat
-    var lifted = false
+/// 一层影子
+struct ShadowLayer {
+    let color: Color
+    let radius: CGFloat
+    let y: CGFloat
+}
+
+extension [ShadowLayer] {
+    static var card: [ShadowLayer] { [.init(color: .black.opacity(0.10), radius: 5, y: 5), .init(color: .black.opacity(0.08), radius: 10, y: 5)] }
+    /// 鼠标停在上面、浮起来时
+    static var liftedCard: [ShadowLayer] { [.init(color: .black.opacity(0.14), radius: 7, y: 8), .init(color: .black.opacity(0.12), radius: 14, y: 8)] }
+    static var button: [ShadowLayer] { [.init(color: .black.opacity(0.06), radius: 1, y: 1), .init(color: CardFrame.floatShadow.opacity(0.20), radius: 7, y: 4)] }
+}
+
+/// 玻璃外面的影子，近处一层、远处一层。只画在形状外面——玻璃是半透明的，影子垫在下面会透上来发灰
+struct OuterShadow<S: Shape>: View {
+    let shape: S
+    let layers: [ShadowLayer]
     /// 四周留出画影子的地方
-    private static let room: CGFloat = 50
+    private let room: CGFloat = 50
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        shape
-            .fill(Color.black)
-            .shadow(color: .black.opacity(lifted ? 0.20 : 0.16), radius: lifted ? 7 : 5, y: lifted ? 7 : 4)
-            .shadow(color: .black.opacity(lifted ? 0.18 : 0.14), radius: lifted ? 16 : 12, y: lifted ? 10 : 6)
-            .padding(Self.room)
-            .mask {
-                Rectangle()
-                    .overlay(shape.padding(Self.room).blendMode(.destinationOut))
-                    .compositingGroup()
+        ZStack {
+            ForEach(layers.indices, id: \.self) { i in
+                shape.fill(Color.black).shadow(color: layers[i].color, radius: layers[i].radius, y: layers[i].y)
             }
-            .drawingGroup()   // 画成一张图：卡片一直在晃，不用每一帧重算影子
-            .padding(-Self.room)
-            .allowsHitTesting(false)
+        }
+        .padding(room)
+        .mask {
+            Rectangle()
+                .overlay(shape.padding(room).blendMode(.destinationOut))
+                .compositingGroup()
+        }
+        .drawingGroup()   // 画成一张图：卡片一直在晃，不用每一帧重算影子
+        .padding(-room)
+        .allowsHitTesting(false)
     }
 }
 
 extension View {
+    /// 窗口截图浮在玻璃框里的样子：小圆角，贴边一道实影、下面一片散开的影子
+    /// - Parameter progress: 飞过来时从 0 到 1 慢慢长出来
+    func floatingWindow(progress k: CGFloat = 1) -> some View {
+        clipShape(RoundedRectangle(cornerRadius: CardFrame.floatRadius * k, style: .continuous))
+            .shadow(color: .black.opacity(0.10 * k), radius: 0.5, y: 0.3)
+            .shadow(color: CardFrame.floatShadow.opacity(0.26 * k), radius: 5.5 * k, y: 4.5 * k)
+    }
+
     /// 晾衣绳卡片（和卡片上的按钮、飞过来的那张）的玻璃：静止的透明玻璃——磨砂 + 一层干净的底色 + 上亮下淡的清楚亮边。
     /// 不用系统的液态玻璃：卡片一直在晃、在飞、被拖动，液态玻璃会跟着不停地折射、流动，
     /// 靠得近的几块还会融到一起，看着像在冒泡；静止的玻璃动起来也是干净的
-    func glassFrame(cornerRadius: CGFloat = 0, circle: Bool = false, capsule: Bool = false) -> some View {
-        let shape: AnyShape = circle ? AnyShape(Circle())
-            : capsule ? AnyShape(Capsule())
-            : AnyShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        return background(CardFrame.glassTint, in: shape)
+    func glassFrame(cornerRadius: CGFloat) -> some View {
+        glass(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), tint: CardFrame.cardTint,
+              top: .white.opacity(0.55), bottom: .white.opacity(0.12))
+    }
+
+    /// 圆的小按钮：更白更实，盖在图上也看得清，自己带影子
+    func glassFrame(circle: Bool) -> some View {
+        glass(Circle(), tint: CardFrame.buttonTint, top: CardFrame.buttonEdgeTop, bottom: CardFrame.buttonEdgeBottom)
+            .background(OuterShadow(shape: Circle(), layers: .button))
+    }
+
+    /// 小标签（「已复制」）
+    func glassFrame(capsule: Bool) -> some View {
+        glass(Capsule(), tint: CardFrame.buttonTint, top: CardFrame.buttonEdgeTop, bottom: CardFrame.buttonEdgeBottom)
+            .background(OuterShadow(shape: Capsule(), layers: .button))
+    }
+
+    private func glass<S: Shape>(_ shape: S, tint: Color, top: Color, bottom: Color) -> some View {
+        background(tint, in: shape)
             .background(.ultraThinMaterial, in: shape)
-            .overlay(
-                shape.stroke(LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.18)],
-                                            startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
-            )
-            .overlay(shape.stroke(Color.black.opacity(0.10), lineWidth: 0.5).padding(-0.5))
+            .overlay(shape.stroke(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
+            .overlay(shape.stroke(CardFrame.hairline, lineWidth: 0.5).padding(-0.5))
+    }
+}
+
+/// 左上角按钮里的图案：粗圆头的 ✕（取下）；钉住的是「取消钉住」，免得顺手把要留的图取下
+private struct CornerSymbol: View {
+    let pinned: Bool
+
+    var body: some View {
+        if pinned {
+            Image(systemName: "pin.slash").font(.system(size: 9, weight: .bold)).foregroundStyle(CardFrame.ink)
+        } else {
+            Path { p in
+                p.move(to: CGPoint(x: 1.6, y: 1.6)); p.addLine(to: CGPoint(x: 6.4, y: 6.4))
+                p.move(to: CGPoint(x: 6.4, y: 1.6)); p.addLine(to: CGPoint(x: 1.6, y: 6.4))
+            }
+            .stroke(CardFrame.ink, style: StrokeStyle(lineWidth: 2.1, lineCap: .round))
+            .frame(width: 8, height: 8)
+        }
     }
 }
 
@@ -475,13 +537,12 @@ struct Clothespin: View {
             .frame(width: 9, height: 26)
             .overlay(
                 RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                    .stroke(LinearGradient(colors: [Color.white.opacity(pinned ? 0.45 : 0.9), Color.black.opacity(0.18)],
-                                           startPoint: .top, endPoint: .bottom), lineWidth: 0.6)
+                    .strokeBorder(Color.white.opacity(pinned ? 0.35 : 0.75), lineWidth: 0.6)
             )
             .overlay(alignment: .top) {
                 Capsule().fill(Color.black.opacity(pinned ? 0.55 : 0.32)).frame(width: 5, height: 1.4).padding(.top, 8.5)
             }
-            .shadow(color: .black.opacity(0.30), radius: 2, y: 1.5)
+            .shadow(color: .black.opacity(0.30), radius: 1, y: 1.5)
             .allowsHitTesting(false)
     }
 }

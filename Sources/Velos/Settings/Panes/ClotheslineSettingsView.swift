@@ -22,15 +22,14 @@ struct ClotheslineSettingsView: View {
                 tip("放下来", "⌥ + 推到屏幕顶，或 \(prefs.clotheslineHotkey.displayString)")
                 tip("看更早的", "双指左右滑，或滚轮")
                 tip("复制", "单击图片")
-                tip("钉在绳上", "左上角图钉")
-                tip("取下", "右上角 ✕，或 Delete")
+                tip("取下", "左上角 ✕，或 Delete")
                 tip("放回刚取下的", "⌘Z")
                 tip("预览", "按住空格")
                 tip("一直开着预览", "点按空格，再点按关上")
                 tip("翻看其他几张", "预览时 ← →")
                 tip("多选", "⌘ 单击 / ⇧ 单击")
                 tip("放进别的 App", "拖过去")
-                tip("存文件、共享", "右键")
+                tip("钉在绳上、存文件、共享", "右键")
             }
         }
     }

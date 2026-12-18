@@ -46,11 +46,8 @@ import Testing
         let photo = ClotheslineLayout.photoSize(for: CGSize(width: width, height: height))
         #expect(photo.width >= ClotheslineLayout.photoMinSize.width - 0.01 && photo.height >= ClotheslineLayout.photoMinSize.height - 0.01)
         #expect(photo.width <= ClotheslineLayout.photoMaxSize.width + 0.01 && photo.height <= ClotheslineLayout.photoMaxSize.height + 0.01)
-        // 两个按钮的点击范围不重叠，都在卡片里面
-        let card = CGSize(width: photo.width + CardFrame.inset * 2, height: photo.height + CardFrame.inset * 2)
-        let pin = CardButton.pinOnLine.hitRect(in: card), remove = CardButton.remove.hitRect(in: card)
-        #expect(!pin.intersects(remove))
-        #expect(CGRect(origin: .zero, size: card).contains(pin) && CGRect(origin: .zero, size: card).contains(remove))
+        let card = CGRect(x: 0, y: 0, width: photo.width + CardFrame.inset * 2, height: photo.height + CardFrame.inset * 2)
+        #expect(card.contains(CornerButton.hitRect) && CornerButton.hitRect.contains(CornerButton.frame))
     }
 
     @Test func 太长显示开头_太扁显示左边_一般的图显示整张() {
@@ -59,6 +56,15 @@ import Testing
         #expect(long.origin == .zero && long.width == 1600 && long.height < 3000)
         let flat = ClotheslineLayout.shownRect(of: CGSize(width: 3000, height: 60))
         #expect(flat.origin == .zero && flat.height == 60 && flat.width < 200)
+    }
+
+    /// 浮着的窗口：比例不变，四边留的空就是规定的那么多，加上留边不超过最大尺寸
+    @Test(arguments: [(1400, 900), (480, 340), (500, 800), (1200, 400)])
+    func 浮着的窗口_卡片正好包住它(width: CGFloat, height: CGFloat) {
+        let photo = ClotheslineLayout.photoSize(for: CGSize(width: width, height: height), floats: true), room = CardFrame.floatInsets
+        let window = CGSize(width: photo.width - room.leading - room.trailing, height: photo.height - room.top - room.bottom)
+        #expect(abs(window.width / window.height - width / height) < 0.001)
+        #expect(photo.width <= ClotheslineLayout.photoMaxSize.width + 0.01 && photo.height <= ClotheslineLayout.photoMaxSize.height + 0.01)
     }
 
     @Test func 完整的窗口截图才浮在框里() throws {
