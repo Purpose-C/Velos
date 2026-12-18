@@ -51,7 +51,7 @@ final class ClotheslineUndo {
         let stepFolder = Self.folder.appendingPathComponent(step.id.uuidString, isDirectory: true)
         let manager = FileManager.default
         try? manager.createDirectory(at: stepFolder, withIntermediateDirectories: true)
-        if !step.pinned.isEmpty { ScreenshotHistory.shared.setPinned(entries.filter(\.pinned), false, refreshes: false) }
+        if !step.pinned.isEmpty { ScreenshotHistory.shared.setPinned(entries.filter(\.pinned), false) }
         for entry in entries {
             try? manager.moveItem(at: entry.url, to: stepFolder.appendingPathComponent(entry.url.lastPathComponent))
             try? manager.moveItem(at: entry.thumbnailURL, to: stepFolder.appendingPathComponent(entry.thumbnailURL.lastPathComponent))

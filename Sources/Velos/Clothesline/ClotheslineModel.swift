@@ -66,7 +66,10 @@ final class ClotheslineModel: ObservableObject {
         let loose = Array(all.filter { !$0.pinned }.prefix(visibleCount).reversed())
         let known = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         items = (pinned + loose).compactMap { entry in
-            if let old = known[entry.url], old.pinned == entry.pinned { return old }
+            // 已经挂着的：图不用重新读（只是钉住、取消钉住时不会闪一下）
+            if let old = known[entry.url] {
+                return old.pinned == entry.pinned ? old : ClotheslineItem(entry: entry, thumb: old.thumb, tilt: old.tilt)
+            }
             guard let thumb = NSImage(contentsOf: entry.thumbnailURL) ?? ScreenshotHistory.shared.image(for: entry)
                 .map({ NSImage(cgImage: $0, size: .zero) }) else { return nil }
             return ClotheslineItem(entry: entry, thumb: thumb, tilt: Self.tilt(for: entry.url))
@@ -203,7 +206,7 @@ final class ClotheslineModel: ObservableObject {
     /// 钉在绳上：挂到最左边，新截图再多也不会把它挤掉；再点一次取消
     func setPinnedOnLine(_ id: URL, _ pinned: Bool) {
         if pinned { SoundEffects.play(.hang) }   // 钉上「叮」一声（取消钉住不响）
-        ScreenshotHistory.shared.setPinned(targets(id).map(\.entry), pinned)
+        ScreenshotHistory.shared.setPinned(targets(id).map(\.entry), pinned, visible: visibleCount)
     }
 
     func reveal(_ id: URL) {

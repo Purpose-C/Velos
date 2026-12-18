@@ -66,11 +66,38 @@ import VelosOCRKit
         for seed in 1...25 { try hang(picture(seed), date: start.addingTimeInterval(Double(seed))) }
         let old = ScreenshotHistory.entries().first { $0.pinned }
         let pinned = try #require(old)
-        ScreenshotHistory.shared.setPinned([pinned], false)
+        ScreenshotHistory.shared.setPinned([pinned], false, visible: 8)
         let newest = try #require(ScreenshotHistory.entries().first)
         #expect(!newest.pinned)
         #expect(ScreenshotHistory.shared.image(for: newest).flatMap(ScreenshotHistory.pixelHash) == ScreenshotHistory.pixelHash(picture(0)))
         #expect(FileManager.default.fileExists(atPath: newest.thumbnailURL.path))
+    }
+
+    @Test func 取消钉住不久前的图_还是同一张_回到按时间该在的位置() throws {
+        ScreenshotHistory.debugDirectory = try folder()
+        let start = Date().addingTimeInterval(-100)
+        for seed in 0..<4 { try hang(picture(seed), date: start.addingTimeInterval(Double(seed))) }
+        let before = ScreenshotHistory.entries()
+        for entry in before {   // 每个位置都试：最新的、中间的、最旧的
+            ScreenshotHistory.shared.setPinned([entry], true)
+            ScreenshotHistory.shared.setPinned([entry], false, visible: 8)
+            #expect(ScreenshotHistory.entries() == before)
+        }
+    }
+
+    @Test func 钉住和取消钉住_卡片不重新挂() throws {
+        ScreenshotHistory.debugDirectory = try folder()
+        try hang(picture(0))
+        let model = ClotheslineModel()
+        model.reload()
+        let card = try #require(model.items.first)
+        for pinned in [true, false] {
+            ScreenshotHistory.shared.setPinned([card.entry], pinned, visible: 8)
+            model.reload()
+            #expect(model.items.map(\.id) == [card.id])          // 同一张卡片：不会消失再落下来
+            #expect(model.items.first?.thumb === card.thumb)     // 同一张图：不会闪
+            #expect(model.items.first?.pinned == pinned)
+        }
     }
 
     @Test func 在访达里移动存好的文件_绳上的不受影响() throws {

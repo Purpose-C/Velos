@@ -246,9 +246,10 @@ final class ScreenshotHistory {
     }
 
     /// 钉住 / 取消钉住：钉住的挂在绳子最左边，不会被新的挤掉。
-    /// - Parameter refreshes: 取消钉住后当作刚截的，挪到最右边（很久以前的图不会一取消钉住就不见了）；
-    ///   拿去暂存撤销时不用
-    func setPinned(_ entries: [Entry], _ pinned: Bool, refreshes: Bool = true) {
+    /// 取消钉住后回到按时间该在的位置，还是同一张卡片（位置没变就不动）。
+    /// - Parameter visible: 绳上挂得下几张。取消钉住的图太旧、回去就挂不下了：当作刚截的，挪到最右边，免得一取消就不见了；
+    ///   拿去暂存撤销时不传
+    func setPinned(_ entries: [Entry], _ pinned: Bool, visible: Int? = nil) {
         Self.writeLock.lock()
         defer { Self.writeLock.unlock() }
         let changed = Set(entries.map(\.url.lastPathComponent))
@@ -256,12 +257,15 @@ final class ScreenshotHistory {
         if pinned { names += entries.map(\.url.lastPathComponent) }
         try? FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(names).write(to: Self.pinnedFile, options: .atomic)
-        if !pinned, refreshes {
-            var hashes = Self.loadHashes()
-            for entry in entries.sorted(by: { $0.date < $1.date }) {
-                Self.renameEntry(entry.url.lastPathComponent, to: Self.freeName(date: Date(), scale: entry.scale), hashes: &hashes)
+        if !pinned, let visible {
+            let tooOld = Self.entries().filter { !$0.pinned }.dropFirst(visible).filter { changed.contains($0.url.lastPathComponent) }
+            if !tooOld.isEmpty {
+                var hashes = Self.loadHashes()
+                for entry in tooOld.reversed() {
+                    Self.renameEntry(entry.url.lastPathComponent, to: Self.freeName(date: Date(), scale: entry.scale), hashes: &hashes)
+                }
+                Self.saveHashes(hashes)
             }
-            Self.saveHashes(hashes)
         }
         Self.postChange()
     }
