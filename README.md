@@ -84,7 +84,8 @@ open build/Velos.app
 | `./test.sh` | 单元测试（拼接、GIF 编码、快捷键、翻译引擎签名、文字识别等纯逻辑），几秒完成，不启动 App |
 | `./build.sh debug` | 调试版，内含界面流程自测（`VELOS_UITEST`、`VELOS_RECTEST`、`VELOS_FEATURETEST` 等环境变量） |
 | `./run.sh` | 编译并重新启动 |
-| `./package.sh` | 打包成 `dist/Velos-版本号.dmg` 和 `.zip` |
+| `./install-test.sh` | 编译并安装「Velos 测试版」，和正式版分开 |
+| `./package.sh` | 先跑单元测试，再打包成 `dist/Velos-版本号.dmg` 和 `.zip` |
 
 源码在 `Sources/Velos`（按功能分文件夹），文字识别在 `Sources/VelosOCRKit`，由单独的识别服务进程 VelosOCR 调用；设置窗口在子进程 VelosSettings 里打开（同一份程序，见 `Sources/Velos/App/SettingsProcess.swift`），两者用完 30 秒后自己退出。App 图标由 `scripts/make-icon.swift` 用代码绘制。
 

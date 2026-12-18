@@ -5,6 +5,9 @@
 set -euo pipefail
 cd "${0:A:h}"
 
+echo "▸ 单元测试（不通过就不打包）"
+./test.sh
+
 ./build.sh release
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"
