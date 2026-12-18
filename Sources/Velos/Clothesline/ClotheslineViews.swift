@@ -365,7 +365,7 @@ enum CardFrame {
     static let radius: CGFloat = 16
     static let inset: CGFloat = 4
     /// 窗口截图四周留的边：上面窄、下面宽，影子落在下面
-    static let floatInsets = EdgeInsets(top: 3, leading: 6, bottom: 8, trailing: 6)
+    static let floatInsets = EdgeInsets(top: 3.5, leading: 7, bottom: 9, trailing: 7)
     /// 浮着的窗口自己的圆角（窗口缩得很小，原来的圆角几乎看不出来，再切一刀）
     static let floatRadius: CGFloat = 5
 
@@ -426,6 +426,12 @@ extension [ShadowLayer] {
     static var card: [ShadowLayer] { [.init(color: .black.opacity(0.10), radius: 5, y: 5), .init(color: .black.opacity(0.08), radius: 10, y: 5)] }
     /// 鼠标停在上面、浮起来时
     static var liftedCard: [ShadowLayer] { [.init(color: .black.opacity(0.14), radius: 7, y: 8), .init(color: .black.opacity(0.12), radius: 14, y: 8)] }
+    /// 浮在框里的窗口：贴边一道实影，再一片散开的，铺满四周的留边（浓淡对着 tendedero.app 逐点量过）
+    static var window: [ShadowLayer] {
+        [.init(color: .black.opacity(0.08), radius: 0.6, y: 0.3),
+         .init(color: CardFrame.floatShadow.opacity(0.14), radius: 5, y: 4.5),
+         .init(color: CardFrame.floatShadow.opacity(0.15), radius: 13, y: 5)]   // 一直铺到玻璃框边
+    }
     static var button: [ShadowLayer] { [.init(color: .black.opacity(0.06), radius: 1, y: 1), .init(color: CardFrame.floatShadow.opacity(0.20), radius: 7, y: 4)] }
 }
 
@@ -439,7 +445,8 @@ struct OuterShadow<S: Shape>: View {
     var body: some View {
         ZStack {
             ForEach(layers.indices, id: \.self) { i in
-                shape.fill(Color.black).shadow(color: layers[i].color, radius: layers[i].radius, y: layers[i].y)
+                // 填浅色：形状本身会被挖掉，边上抗锯齿剩下的一丝不能是黑的，不然像描了一圈黑边
+                shape.fill(Color(white: 0.85)).shadow(color: layers[i].color, radius: layers[i].radius, y: layers[i].y)
             }
         }
         .padding(room)
@@ -458,9 +465,8 @@ extension View {
     /// 窗口截图浮在玻璃框里的样子：小圆角，贴边一道实影、下面一片散开的影子
     /// - Parameter progress: 飞过来时从 0 到 1 慢慢长出来
     func floatingWindow(progress k: CGFloat = 1) -> some View {
-        clipShape(RoundedRectangle(cornerRadius: CardFrame.floatRadius * k, style: .continuous))
-            .shadow(color: .black.opacity(0.10 * k), radius: 0.5, y: 0.3)
-            .shadow(color: CardFrame.floatShadow.opacity(0.26 * k), radius: 5.5 * k, y: 4.5 * k)
+        let shape = RoundedRectangle(cornerRadius: CardFrame.floatRadius * k, style: .continuous)
+        return clipShape(shape).background(OuterShadow(shape: shape, layers: .window).opacity(k))
     }
 
     /// 晾衣绳卡片（和卡片上的按钮、飞过来的那张）的玻璃：静止的透明玻璃——磨砂 + 一层干净的底色 + 上亮下淡的清楚亮边。
