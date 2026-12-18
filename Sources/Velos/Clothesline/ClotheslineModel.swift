@@ -12,7 +12,7 @@ struct ClotheslineItem: Identifiable, Equatable {
     let thumb: NSImage
     /// 每张照片都挂得有点歪，像真的晾衣绳（按文件名固定，重新读取时不会乱晃）
     let tilt: Double
-    /// 窗口截图：浮在玻璃框里（见 CardFrame.floats）
+    /// 浮在玻璃框里（见 CardFrame.floats）
     let floats: Bool
 
     var id: URL { entry.url }

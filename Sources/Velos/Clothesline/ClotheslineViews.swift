@@ -10,38 +10,34 @@ import SwiftUI
 enum ClotheslineLayout {
     nonisolated static let photoMaxHeight: CGFloat = 104
     nonisolated static let cardWidth: CGFloat = 150
-    /// 照片最小多大：再小的话看不出是哪张，左上角的 ✕ 也会伸到卡片外面，点不准
-    nonisolated static let photoMinSize = CGSize(width: 64, height: 44)
-    /// 照片最大多大（卡片宽度减去两边留的空）
+    /// 照片区域最大多大（卡片宽度减去两边留的空）
     nonisolated static let photoMaxSize = CGSize(width: cardWidth - 14, height: photoMaxHeight)
+    /// 照片区域最小多大：很扁、很长的图缩下来只剩一条，卡片再小就放不下左上角的 ✕
+    nonisolated static let photoMinSize = CGSize(width: 48, height: 34)
 
-    /// 照片在卡片里多大：按比例放进最大尺寸。太扁、太长的图短边保持最小尺寸，多出来的裁掉不显示
-    /// - Parameter floats: 浮在框里的窗口截图：四周的留边也算在最大尺寸里，卡片正好包住它，四边的空一样匀
+    /// 照片区域多大。图总是按原来的比例完整地缩进来，不裁、不放大去填满
+    /// - Parameter floats: 图浮在框里（见 CardFrame.floats）：四周的留边也算在最大尺寸里，卡片正好包住它
     nonisolated static func photoSize(for size: CGSize, floats: Bool = false) -> CGSize {
         guard size.width > 0, size.height > 0 else { return photoMaxSize }
-        if floats {
-            let room = CardFrame.floatInsets
-            let across = room.leading + room.trailing, down = room.top + room.bottom
-            let scale = min((photoMaxSize.width - across) / size.width, (photoMaxSize.height - down) / size.height)
-            return CGSize(width: size.width * scale + across, height: size.height * scale + down)
-        }
-        let aspect = shownAspect(size.width / size.height)
-        let width = min(photoMaxSize.width, photoMaxSize.height * aspect)
-        return CGSize(width: width, height: width / aspect)
+        let room = floats ? CardFrame.floatInsets : EdgeInsets()
+        let image = imageSize(for: size, floats: floats)
+        return CGSize(width: max(photoMinSize.width, image.width + room.leading + room.trailing),
+                      height: max(photoMinSize.height, image.height + room.top + room.bottom))
     }
 
-    /// 显示出来的宽高比：限制在最小尺寸允许的范围里
-    nonisolated private static func shownAspect(_ aspect: CGFloat) -> CGFloat {
-        min(max(aspect, photoMinSize.width / photoMaxSize.height), photoMaxSize.width / photoMinSize.height)
+    /// 图本身在卡片里多大
+    nonisolated static func imageSize(for size: CGSize, floats: Bool) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return photoMaxSize }
+        let room = floats ? CardFrame.floatInsets : EdgeInsets()
+        let scale = min((photoMaxSize.width - room.leading - room.trailing) / size.width,
+                        (photoMaxSize.height - room.top - room.bottom) / size.height)
+        return CGSize(width: size.width * scale, height: size.height * scale)
     }
 
-    /// 图里显示出来的那一块（像素，左上角为原点）：太长的从顶上开始，太扁的从左边开始；一般的图就是整张
-    nonisolated static func shownRect(of size: CGSize) -> CGRect {
-        guard size.width > 0, size.height > 0 else { return .zero }
-        let aspect = size.width / size.height, shown = shownAspect(aspect)
-        return shown < aspect ? CGRect(x: 0, y: 0, width: (size.height * shown).rounded(), height: size.height)
-            : shown > aspect ? CGRect(x: 0, y: 0, width: size.width, height: (size.width / shown).rounded())
-            : CGRect(origin: .zero, size: size)
+    /// 太扁或太长，铺不满最小的照片区域
+    nonisolated static func isThin(_ size: CGSize) -> Bool {
+        let image = imageSize(for: size, floats: false)
+        return image.width < photoMinSize.width || image.height < photoMinSize.height
     }
 
     nonisolated static let spacing: CGFloat = cardWidth + 24
@@ -244,18 +240,16 @@ struct PeggedView: View {
 
     private var photoSize: CGSize { ClotheslineLayout.photoSize(for: item.thumb.size, floats: item.floats) }
 
-    /// 窗口截图（四角透明）浮在玻璃框里，四周留一点边、下面有影子，像一扇小窗口；其他截图铺满
+    /// 完整的一张图。窗口截图、很扁很长的图浮在玻璃框里，四周留一点边、下面有影子；其他截图正好铺满
     @ViewBuilder private var photo: some View {
-        let image = Image(nsImage: item.thumb).resizable().interpolation(.high)
+        let image = Image(nsImage: item.thumb).resizable().interpolation(.high).scaledToFit()
         if item.floats {
             image
-                .floatingWindow()
+                .floating(radius: CardFrame.floatRadius(for: item.thumb.size))
                 .padding(CardFrame.floatInsets)
                 .frame(width: photoSize.width, height: photoSize.height)
         } else {
-            image
-                .aspectRatio(contentMode: .fill)
-                .frame(width: photoSize.width, height: photoSize.height, alignment: .topLeading)
+            image.frame(width: photoSize.width, height: photoSize.height)
         }
     }
 
@@ -364,22 +358,25 @@ final class CardMotion: ObservableObject {
 enum CardFrame {
     static let radius: CGFloat = 16
     static let inset: CGFloat = 4
-    /// 窗口截图四周留的边：上面窄、下面宽，影子落在下面
+    /// 浮着的图四周留的边：上面窄、下面宽，影子落在下面
     static let floatInsets = EdgeInsets(top: 3.5, leading: 7, bottom: 9, trailing: 7)
-    /// 浮着的窗口自己的圆角（窗口缩得很小，原来的圆角几乎看不出来，再切一刀）
-    static let floatRadius: CGFloat = 5
 
-    /// 这张图要不要浮在框里：四个角都透明（按窗口圆角截的、拉了圆角的），而且自己不带阴影和留边。
-    /// 太扁、太长、在卡片上只显示一部分的不浮：切断的那一边留着空，看着像没截全
+    /// 浮着的图自己的圆角（窗口缩得很小，原来的圆角几乎看不出来，再切一刀）；细成一条的少切一点，别切成药丸
+    static func floatRadius(for size: CGSize) -> CGFloat {
+        let image = ClotheslineLayout.imageSize(for: size, floats: true)
+        return min(5, min(image.width, image.height) / 4)
+    }
+
+    /// 这张图要不要浮在框里：窗口截图（四个角都透明：按窗口圆角截的、拉了圆角的），和太扁、太长铺不满框的
     static func floats(_ image: CGImage) -> Bool {
         let w = image.width, h = image.height
-        let shown = ClotheslineLayout.shownRect(of: CGSize(width: w, height: h))
-        guard w - Int(shown.width) <= 1, h - Int(shown.height) <= 1 else { return false }
         func isClear(_ x: Int, _ y: Int) -> Bool {
             image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)).map(ImageEncoder.hasTransparentCorner) ?? false
         }
         // 上边正中间也是透明的：截的时候已经带了阴影、留了边，原样放就好
-        return isClear(0, 0) && isClear(w - 1, 0) && isClear(0, h - 1) && isClear(w - 1, h - 1) && !isClear(w / 2, 0)
+        if isClear(w / 2, 0) { return false }
+        return ClotheslineLayout.isThin(CGSize(width: w, height: h))
+            || isClear(0, 0) && isClear(w - 1, 0) && isClear(0, h - 1) && isClear(w - 1, h - 1)
     }
 
     // 玻璃的颜色：浅色外观偏白、深色外观偏深（数值照 tendedero.app 的 --card-glass、--glass-bg 等）
@@ -462,10 +459,10 @@ struct OuterShadow<S: Shape>: View {
 }
 
 extension View {
-    /// 窗口截图浮在玻璃框里的样子：小圆角，贴边一道实影、下面一片散开的影子
+    /// 图浮在玻璃框里的样子：小圆角，贴边一道实影、下面一片散开的影子
     /// - Parameter progress: 飞过来时从 0 到 1 慢慢长出来
-    func floatingWindow(progress k: CGFloat = 1) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CardFrame.floatRadius * k, style: .continuous)
+    func floating(radius: CGFloat, progress k: CGFloat = 1) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius * k, style: .continuous)
         return clipShape(shape).background(OuterShadow(shape: shape, layers: .window).opacity(k))
     }
 

@@ -41,33 +41,20 @@ import Testing
         #expect(ClotheslineLayout.ropeY(x: 0, width: w) == ClotheslineLayout.ropeTop)
     }
 
-    @Test(arguments: [(3000, 60), (40, 3000), (1600, 20000), (800, 600), (1170, 2532), (5, 5)])
-    func 再扁再长的图_按钮也放得下(width: Int, height: Int) {
-        let photo = ClotheslineLayout.photoSize(for: CGSize(width: width, height: height))
-        #expect(photo.width >= ClotheslineLayout.photoMinSize.width - 0.01 && photo.height >= ClotheslineLayout.photoMinSize.height - 0.01)
+    @Test(arguments: [(3000, 60), (40, 3000), (1600, 20000), (800, 600), (1170, 2532), (5, 5), (1400, 900), (1200, 400)], [true, false])
+    func 图完整显示_比例不变_按钮放得下(size: (Int, Int), window: Bool) {
+        let image = CGSize(width: size.0, height: size.1), floats = window || ClotheslineLayout.isThin(image)
+        let photo = ClotheslineLayout.photoSize(for: image, floats: floats), shown = ClotheslineLayout.imageSize(for: image, floats: floats)
+        #expect(abs(shown.width * image.height - shown.height * image.width) < 0.01 * image.width * image.height / 100)   // 不拉伸
+        #expect(shown.width <= photo.width + 0.01 && shown.height <= photo.height + 0.01)                                   // 不裁
         #expect(photo.width <= ClotheslineLayout.photoMaxSize.width + 0.01 && photo.height <= ClotheslineLayout.photoMaxSize.height + 0.01)
         let card = CGRect(x: 0, y: 0, width: photo.width + CardFrame.inset * 2, height: photo.height + CardFrame.inset * 2)
         #expect(card.contains(CornerButton.hitRect) && CornerButton.hitRect.contains(CornerButton.frame))
+        // 一般比例的框选截图：正好铺满，四周不留空
+        if !floats { #expect(abs(shown.width - photo.width) < 0.01 && abs(shown.height - photo.height) < 0.01) }
     }
 
-    @Test func 太长显示开头_太扁显示左边_一般的图显示整张() {
-        #expect(ClotheslineLayout.shownRect(of: CGSize(width: 800, height: 600)) == CGRect(x: 0, y: 0, width: 800, height: 600))
-        let long = ClotheslineLayout.shownRect(of: CGSize(width: 1600, height: 20000))
-        #expect(long.origin == .zero && long.width == 1600 && long.height < 3000)
-        let flat = ClotheslineLayout.shownRect(of: CGSize(width: 3000, height: 60))
-        #expect(flat.origin == .zero && flat.height == 60 && flat.width < 200)
-    }
-
-    /// 浮着的窗口：比例不变，四边留的空就是规定的那么多，加上留边不超过最大尺寸
-    @Test(arguments: [(1400, 900), (480, 340), (500, 800), (1200, 400)])
-    func 浮着的窗口_卡片正好包住它(width: CGFloat, height: CGFloat) {
-        let photo = ClotheslineLayout.photoSize(for: CGSize(width: width, height: height), floats: true), room = CardFrame.floatInsets
-        let window = CGSize(width: photo.width - room.leading - room.trailing, height: photo.height - room.top - room.bottom)
-        #expect(abs(window.width / window.height - width / height) < 0.001)
-        #expect(photo.width <= ClotheslineLayout.photoMaxSize.width + 0.01 && photo.height <= ClotheslineLayout.photoMaxSize.height + 0.01)
-    }
-
-    @Test func 完整的窗口截图才浮在框里() throws {
+    @Test func 窗口截图和细长的图浮在框里() throws {
         func plain(_ width: Int, _ height: Int) -> CGImage {
             let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                     space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -82,13 +69,15 @@ import Testing
         let shadowed = try #require(ImageEffects.windowWithShadow(window, scale: 2, cornerRadius: 24))
         #expect(!CardFrame.floats(shadowed))                                                               // 自己带阴影：原样放
         let long = try #require(ImageEncoder.rounded(plain(600, 4000), radius: 24))
-        #expect(!CardFrame.floats(long))                                                                   // 只显示一部分：铺满
+        #expect(CardFrame.floats(long) && CardFrame.floats(plain(3000, 60)))                               // 很长、很扁：浮在中间
         // 卡片用的是缩略图，飞的时候用的是原图：两边判断要一样，落下时才不会跳
-        for image in [window, long, plain(800, 600)] {
+        for image in [window, long, plain(800, 600), plain(3000, 60), plain(60, 3000)] {
             let data = try #require(ScreenshotHistory.thumbnail(of: image))
             let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
             let thumbnail = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
             #expect(CardFrame.floats(thumbnail) == CardFrame.floats(image))
+            // 缩略图是整张图，没有裁
+            #expect(abs(Double(thumbnail.width) / Double(thumbnail.height) / (Double(image.width) / Double(image.height)) - 1) < 0.15)
         }
     }
 }

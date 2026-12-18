@@ -188,15 +188,16 @@ struct FlightView: View {
                     Image(nsImage: state.image)
                         .resizable()
                         .interpolation(.high)
-                        .floatingWindow(progress: k)
+                        .scaledToFit()
+                        .floating(radius: CardFrame.floatRadius(for: state.image.size), progress: k)
                         .padding(EdgeInsets(top: room.top * k, leading: room.leading * k, bottom: room.bottom * k, trailing: room.trailing * k))
                         .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2))
                 } else {
                     Image(nsImage: state.image)
                         .resizable()
                         .interpolation(.high)
-                        .aspectRatio(contentMode: .fill)   // 太扁、太长的图一边飞一边裁成卡片的样子，不会压扁
-                        .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2), alignment: .topLeading)
+                        .scaledToFit()
+                        .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2))
                 }
             }
             .clipShape(photoShape)

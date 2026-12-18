@@ -112,12 +112,10 @@ final class ScreenshotHistory {
         }
     }
 
-    /// 卡片上的缩略图（PNG）：太扁、太长的图只留显示出来的那一块，缩小后才清楚
+    /// 卡片上的缩略图（PNG）：整张图
     nonisolated static func thumbnail(of image: CGImage) -> Data? {
-        let shown = ClotheslineLayout.shownRect(of: CGSize(width: image.width, height: image.height))
-        guard let part = image.cropping(to: shown) else { return nil }
-        let factor = CGFloat(max(part.width, part.height)) / CGFloat(thumbnailSize)
-        return ImageEncoder.downscaled(part, by: max(1, factor)).flatMap {
+        let factor = CGFloat(max(image.width, image.height)) / CGFloat(thumbnailSize)
+        return ImageEncoder.downscaled(image, by: max(1, factor)).flatMap {
             ImageEncoder.encode($0, format: .png, quality: 1, scale: 2)
         }
     }
