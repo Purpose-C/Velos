@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import Testing
 @testable import Velos
 
@@ -58,5 +59,30 @@ import Testing
         #expect(long.origin == .zero && long.width == 1600 && long.height < 3000)
         let flat = ClotheslineLayout.shownRect(of: CGSize(width: 3000, height: 60))
         #expect(flat.origin == .zero && flat.height == 60 && flat.width < 200)
+    }
+
+    @Test func 完整的窗口截图才浮在框里() throws {
+        func plain(_ width: Int, _ height: Int) -> CGImage {
+            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            context.setFillColor(CGColor(gray: 0.5, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            return context.makeImage()!
+        }
+        let window = try #require(ImageEncoder.rounded(plain(800, 600), radius: 24))
+        #expect(CardFrame.floats(window))
+        #expect(!CardFrame.floats(plain(800, 600)))                                                        // 框选的区域：铺满
+        let shadowed = try #require(ImageEffects.windowWithShadow(window, scale: 2, cornerRadius: 24))
+        #expect(!CardFrame.floats(shadowed))                                                               // 自己带阴影：原样放
+        let long = try #require(ImageEncoder.rounded(plain(600, 4000), radius: 24))
+        #expect(!CardFrame.floats(long))                                                                   // 只显示一部分：铺满
+        // 卡片用的是缩略图，飞的时候用的是原图：两边判断要一样，落下时才不会跳
+        for image in [window, long, plain(800, 600)] {
+            let data = try #require(ScreenshotHistory.thumbnail(of: image))
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let thumbnail = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(CardFrame.floats(thumbnail) == CardFrame.floats(image))
+        }
     }
 }

@@ -12,6 +12,8 @@ struct ClotheslineItem: Identifiable, Equatable {
     let thumb: NSImage
     /// 每张照片都挂得有点歪，像真的晾衣绳（按文件名固定，重新读取时不会乱晃）
     let tilt: Double
+    /// 窗口截图：浮在玻璃框里（见 CardFrame.floats）
+    let floats: Bool
 
     var id: URL { entry.url }
     var pinned: Bool { entry.pinned }
@@ -71,11 +73,12 @@ final class ClotheslineModel: ObservableObject {
         items = (pinned + loose).compactMap { entry in
             // 已经挂着的：图不用重新读（只是钉住、取消钉住时不会闪一下）
             if let old = known[entry.url] {
-                return old.pinned == entry.pinned ? old : ClotheslineItem(entry: entry, thumb: old.thumb, tilt: old.tilt)
+                return old.pinned == entry.pinned ? old : ClotheslineItem(entry: entry, thumb: old.thumb, tilt: old.tilt, floats: old.floats)
             }
             guard let thumb = NSImage(contentsOf: entry.thumbnailURL) ?? ScreenshotHistory.shared.image(for: entry)
                 .map({ NSImage(cgImage: $0, size: .zero) }) else { return nil }
-            return ClotheslineItem(entry: entry, thumb: thumb, tilt: Self.tilt(for: entry.url))
+            let floats = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil).map(CardFrame.floats) ?? false
+            return ClotheslineItem(entry: entry, thumb: thumb, tilt: Self.tilt(for: entry.url), floats: floats)
         }
         selectedIDs.formIntersection(items.map(\.id))
         scroll(by: 0)   // 少了几张：别停在空的地方

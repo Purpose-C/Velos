@@ -43,7 +43,7 @@ final class ClotheslineFlight {
         // 截了整个屏幕：全屏闪一下白（网站上也是只有截整个屏幕时才闪）
         let wholeScreen = start.width >= screen.frame.width - 2 && start.height >= screen.frame.height - 2
         state = FlightState(image: NSImage(cgImage: image, size: start.size), from: Self.local(start, in: screen),
-                            flashes: wholeScreen)
+                            flashes: wholeScreen, floats: CardFrame.floats(image))
         window = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -120,15 +120,18 @@ final class FlightState: ObservableObject {
     let image: NSImage
     let from: CGRect
     let flashes: Bool
+    /// 窗口截图：飞到时浮在玻璃框里，和真卡片一样
+    let floats: Bool
     @Published var to: CGRect = .zero
     @Published var tilt: Double = 0
     @Published var flyStart: Date?
     @Published var flashStart: Date?
 
-    init(image: NSImage, from: CGRect, flashes: Bool) {
+    init(image: NSImage, from: CGRect, flashes: Bool, floats: Bool = false) {
         self.image = image
         self.from = from
         self.flashes = flashes
+        self.floats = floats
     }
 
     /// 飞了几成（0…1）
@@ -177,16 +180,29 @@ struct FlightView: View {
             // 玻璃框和影子：后半程淡入
             Color.clear
                 .glassFrame(cornerRadius: radius)
-                .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
+                .background(CardShadow(cornerRadius: radius))
                 .opacity(chrome)
-            Image(nsImage: state.image)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fill)   // 太扁、太长的图一边飞一边裁成卡片的样子，不会压扁
-                .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2), alignment: .topLeading)
-                .clipShape(photoShape)
-                .overlay(photoShape.strokeBorder(Color.white.opacity(0.18 * chrome), lineWidth: 0.5))
-                .padding(inset)
+            Group {
+                if state.floats {
+                    let room = CardFrame.floatInsets
+                    Image(nsImage: state.image)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .shadow(color: .black.opacity(0.22 * chrome), radius: 5 * k, y: 3 * k)
+                        .padding(EdgeInsets(top: room.top * k, leading: room.leading * k, bottom: room.bottom * k, trailing: room.trailing * k))
+                        .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2))
+                } else {
+                    Image(nsImage: state.image)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fill)   // 太扁、太长的图一边飞一边裁成卡片的样子，不会压扁
+                        .frame(width: max(1, width - inset * 2), height: max(1, height - inset * 2), alignment: .topLeading)
+                }
+            }
+            .clipShape(photoShape)
+            .overlay(PhotoEdge(cornerRadius: max(0, radius - inset)).opacity(chrome))
+            .padding(inset)
             // 夹子：和绳上一样，露出卡片上沿 14 点
             Clothespin()
                 .offset(y: -14)

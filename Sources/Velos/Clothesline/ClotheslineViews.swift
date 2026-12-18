@@ -1,6 +1,7 @@
 // 晾衣绳的界面移植自 Tendedero（https://github.com/alejandrobujan/tendedero）的 LineView、PeggedView，
 // 以及它的修改分支 Picline（https://github.com/Xinguangcuican/Picline）。
 // Copyright (c) 2026 Alejandro Buján，MIT 许可证（全文见仓库根目录 THIRD_PARTY_NOTICES.md）。
+// 卡片的层次（窗口浮在玻璃框里、两层影子、照片边上的细线）照 Tendedero 的网站 https://tendedero.app 的 css/site.css。
 // 改动：去掉了搜索、文字便签；选中只在右上角打勾；夹子是 Velos 的杏色；文字改成中文。
 
 import SwiftUI
@@ -236,18 +237,27 @@ struct PeggedView: View {
 
     private var photoSize: CGSize { ClotheslineLayout.photoSize(for: item.thumb.size) }
 
+    /// 窗口截图（四角透明）浮在玻璃框里，四周留一点边、下面有影子，像一扇小窗口；其他截图铺满
+    @ViewBuilder private var photo: some View {
+        let image = Image(nsImage: item.thumb).resizable().interpolation(.high)
+        if item.floats {
+            image
+                .scaledToFit()
+                .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
+                .padding(CardFrame.floatInsets)
+                .frame(width: photoSize.width, height: photoSize.height)
+        } else {
+            image
+                .aspectRatio(contentMode: .fill)
+                .frame(width: photoSize.width, height: photoSize.height, alignment: .topLeading)
+        }
+    }
+
     private var card: some View {
-        Image(nsImage: item.thumb)
-            .resizable()
-            .interpolation(.high)
-            .aspectRatio(contentMode: .fill)
-            .frame(width: photoSize.width, height: photoSize.height, alignment: .topLeading)
+        photo
             // 同心圆角：照片的圆角 = 框的圆角 − 内边距
             .clipShape(RoundedRectangle(cornerRadius: CardFrame.radius - CardFrame.inset, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: CardFrame.radius - CardFrame.inset, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-            )
+            .overlay(PhotoEdge(cornerRadius: CardFrame.radius - CardFrame.inset))
             .padding(CardFrame.inset)
             .glassFrame(cornerRadius: CardFrame.radius)
             // 选中只在右上角打个勾（不加边框）
@@ -264,7 +274,7 @@ struct PeggedView: View {
             }
             // 鼠标停在上面：稍微浮起来。按下、开始拖时大小不变（不再缩一下又弹回来，那样看着像闪了两下），
             // 拖走时只平滑地变淡一次，表示它被拿起来了
-            .shadow(color: .black.opacity(lifted ? 0.26 : 0.18), radius: lifted ? 14 : 10, y: lifted ? 8 : 5)
+            .background(CardShadow(cornerRadius: CardFrame.radius, lifted: lifted))
             .scaleEffect(lifted ? 1.035 : 1, anchor: .top)
             .opacity(dragging ? 0.45 : 1)
             .animation(.easeOut(duration: 0.2), value: dragging)
@@ -356,19 +366,81 @@ final class CardMotion: ObservableObject {
 enum CardFrame {
     static let radius: CGFloat = 16
     static let inset: CGFloat = 4
+    /// 窗口截图四周留的边：下面多留一点，给影子
+    static let floatInsets = EdgeInsets(top: 4, leading: 6, bottom: 7, trailing: 6)
+
+    /// 这张图要不要浮在框里：四个角都透明（按窗口圆角截的、拉了圆角的），而且自己不带阴影和留边。
+    /// 太扁、太长、在卡片上只显示一部分的不浮：切断的那一边留着空，看着像没截全
+    static func floats(_ image: CGImage) -> Bool {
+        let w = image.width, h = image.height
+        let shown = ClotheslineLayout.shownRect(of: CGSize(width: w, height: h))
+        guard w - Int(shown.width) <= 1, h - Int(shown.height) <= 1 else { return false }
+        func isClear(_ x: Int, _ y: Int) -> Bool {
+            image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)).map(ImageEncoder.hasTransparentCorner) ?? false
+        }
+        // 上边正中间也是透明的：截的时候已经带了阴影、留了边，原样放就好
+        return isClear(0, 0) && isClear(w - 1, 0) && isClear(0, h - 1) && isClear(w - 1, h - 1) && !isClear(w / 2, 0)
+    }
+
+    /// 玻璃的底色：浅色外观偏白、深色外观偏深，后面的壁纸再花也干净
+    static let glassTint = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 58 / 255, green: 56 / 255, blue: 70 / 255, alpha: 0.45)
+            : NSColor(srgbRed: 247 / 255, green: 247 / 255, blue: 249 / 255, alpha: 0.6)
+    })
+}
+
+/// 照片边上的细线：一圈极淡的深色线，浅色的图不会和框糊在一起；里面再一道亮边
+struct PhotoEdge: View {
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        ZStack {
+            shape.strokeBorder(Color.black.opacity(0.06), lineWidth: 1)
+            shape.strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 卡片的影子：近处一层实一点、远处一层散一点。只画在卡片外面——玻璃是半透明的，影子垫在下面会透上来发灰
+struct CardShadow: View {
+    let cornerRadius: CGFloat
+    var lifted = false
+    /// 四周留出画影子的地方
+    private static let room: CGFloat = 50
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape
+            .fill(Color.black)
+            .shadow(color: .black.opacity(lifted ? 0.20 : 0.16), radius: lifted ? 7 : 5, y: lifted ? 7 : 4)
+            .shadow(color: .black.opacity(lifted ? 0.18 : 0.14), radius: lifted ? 16 : 12, y: lifted ? 10 : 6)
+            .padding(Self.room)
+            .mask {
+                Rectangle()
+                    .overlay(shape.padding(Self.room).blendMode(.destinationOut))
+                    .compositingGroup()
+            }
+            .drawingGroup()   // 画成一张图：卡片一直在晃，不用每一帧重算影子
+            .padding(-Self.room)
+            .allowsHitTesting(false)
+    }
 }
 
 extension View {
-    /// 晾衣绳卡片（和卡片上的按钮、飞过来的那张）的玻璃：静止的透明玻璃——薄薄一层磨砂 + 上亮下淡的清楚亮边。
+    /// 晾衣绳卡片（和卡片上的按钮、飞过来的那张）的玻璃：静止的透明玻璃——磨砂 + 一层干净的底色 + 上亮下淡的清楚亮边。
     /// 不用系统的液态玻璃：卡片一直在晃、在飞、被拖动，液态玻璃会跟着不停地折射、流动，
     /// 靠得近的几块还会融到一起，看着像在冒泡；静止的玻璃动起来也是干净的
     func glassFrame(cornerRadius: CGFloat = 0, circle: Bool = false, capsule: Bool = false) -> some View {
         let shape: AnyShape = circle ? AnyShape(Circle())
             : capsule ? AnyShape(Capsule())
             : AnyShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        return background(.ultraThinMaterial, in: shape)
+        return background(CardFrame.glassTint, in: shape)
+            .background(.ultraThinMaterial, in: shape)
             .overlay(
-                shape.stroke(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.12)],
+                shape.stroke(LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.18)],
                                             startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
             )
             .overlay(shape.stroke(Color.black.opacity(0.10), lineWidth: 0.5).padding(-0.5))
@@ -404,11 +476,11 @@ struct Clothespin: View {
             .frame(width: 9, height: 26)
             .overlay(
                 RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                    .stroke(LinearGradient(colors: [Color.white.opacity(0.9), Color.black.opacity(0.18)],
+                    .stroke(LinearGradient(colors: [Color.white.opacity(pinned ? 0.45 : 0.9), Color.black.opacity(0.18)],
                                            startPoint: .top, endPoint: .bottom), lineWidth: 0.6)
             )
             .overlay(alignment: .top) {
-                Capsule().fill(Color.black.opacity(0.32)).frame(width: 5, height: 1.4).padding(.top, 8.5)
+                Capsule().fill(Color.black.opacity(pinned ? 0.55 : 0.32)).frame(width: 5, height: 1.4).padding(.top, 8.5)
             }
             .shadow(color: .black.opacity(0.30), radius: 2, y: 1.5)
             .allowsHitTesting(false)
