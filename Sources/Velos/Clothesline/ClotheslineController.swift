@@ -13,7 +13,7 @@ import SwiftUI
 /// - 按住 ⌥ 把鼠标移到屏幕最上面（全屏 App 里也行；设置里可以关）
 /// - 快捷键（默认 ⌥F）或菜单「晾衣绳」：放下 / 收起
 /// - 按住一张图片（访达、浏览器里的）往屏幕顶上拖：绳子下来接，松手就挂上
-/// 怎么收起：鼠标离开绳子 1 秒；点绳子外面任何地方（包括菜单栏）；再按一次快捷键。
+/// 怎么收起：鼠标离开绳子 1 秒（刚在绳上做完一件事是 4 秒，好接着拖下一张）；点绳子外面任何地方（包括菜单栏）；再按一次快捷键。
 ///
 /// 怎么知道鼠标在哪：用「只听的事件分接」（CGEventTap，listenOnly）。系统每次鼠标移动、按下、拖动都抄送一份过来，
 /// 不管鼠标在哪个 App、菜单栏还是全屏 App 上；只听不改，不影响任何 App 收到的事件。
@@ -31,9 +31,6 @@ final class ClotheslineController {
     /// 用快捷键或菜单放下来的：鼠标还没进过绳子时不因为「鼠标不在绳子上」收起
     private var openedOnPurpose = false
     private var pointerWasInside = false
-    /// 刚在绳上做完一件事（拖走一张、用完右键菜单 / 共享 / 快速查看）：鼠标回到绳子上之前不自动收起，
-    /// 好接着拖下一张。点绳子外面、按 ⌥F 照样收起
-    private var holdUntilPointerReturns = false
     /// 「最近截图」有几张（只在变化时读一次文件夹）：空绳子不因为鼠标碰顶部而放下来
     private var historyCount = 0
 
@@ -52,6 +49,9 @@ final class ClotheslineController {
 
     /// 鼠标离开多久收起
     static let retractDelay: TimeInterval = 1.0
+    /// 刚在绳上做完一件事（拖走一张、用完右键菜单 / 共享 / 快速查看、按 Delete 取下）：鼠标多半在别处，
+    /// 多等一会儿好接着拖下一张；到点还没回来就收起
+    static let lingerDelay: TimeInterval = 4.0
 
     private init() {}
 
@@ -382,19 +382,17 @@ final class ClotheslineController {
         Log.capture.notice("晾衣绳：放下来（\(onPurpose ? "快捷键或菜单" : "按住 ⌥ 移到最上面或拖图片过来", privacy: .public)），\(self.model.items.count) 张")
     }
 
-    /// 在绳上做完一件事：先不收，等鼠标回到绳子上（再离开时照常收起）
-    func holdUntilPointerReturnsToLine() {
+    /// 在绳上做完一件事：多等几秒再收（期间鼠标回到绳子上就不收，再离开时照常收起）
+    func lingerAfterAction() {
         guard isRevealed else { return }
-        holdUntilPointerReturns = true
         retractTimer?.invalidate()
-        retractTimer = nil
+        scheduleRetract(after: Self.lingerDelay)
     }
 
     func hide() {
         guard isRevealed else { return }
         isRevealed = false
         openedOnPurpose = false
-        holdUntilPointerReturns = false
         retractTimer?.invalidate()
         retractTimer = nil
         peekTimer?.invalidate()
@@ -776,7 +774,7 @@ final class ClotheslineController {
         model.remove(id)   // 选中了几张时，remove 会取下选中的全部
         hoveredID = nil
         updateDeleteKey(pointerOnLine: false)
-        holdUntilPointerReturnsToLine()
+        lingerAfterAction()
     }
 
     /// 绳子放下来：鼠标在卡片上时面板接收点击，其他地方点击穿透；离开绳子 0.5 秒收起
@@ -803,11 +801,9 @@ final class ClotheslineController {
         updateDeleteKey(pointerOnLine: zone.contains(point))
         if zone.contains(point) {
             pointerWasInside = true
-            holdUntilPointerReturns = false
             retractTimer?.invalidate()
             retractTimer = nil
-        } else if retractTimer == nil, !(openedOnPurpose && !pointerWasInside), !isPeeking, model.selectedIDs.isEmpty,
-                  !holdUntilPointerReturns {
+        } else if retractTimer == nil, !(openedOnPurpose && !pointerWasInside), !isPeeking, model.selectedIDs.isEmpty {
             // 刚截完图挂上来的那 2.5 秒里鼠标在别处是正常的，不因此收起（到点由 peekFinished 收）
             scheduleRetract()
         }
@@ -822,8 +818,8 @@ final class ClotheslineController {
         return zone
     }
 
-    private func scheduleRetract() {
-        let timer = Timer(timeInterval: Self.retractDelay, repeats: false) { _ in
+    private func scheduleRetract(after delay: TimeInterval = retractDelay) {
+        let timer = Timer(timeInterval: delay, repeats: false) { _ in
             MainActor.assumeIsolated { ClotheslineController.shared.retractFinished() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -833,9 +829,8 @@ final class ClotheslineController {
     private func retractFinished() {
         retractTimer = nil
         guard isRevealed else { return }
-        // 正在拖、菜单开着、按着照片、选中了几张：等一会儿再看；刚做完一件事：等鼠标回来
-        if isBusy { return scheduleRetract() }
-        if holdUntilPointerReturns { return }
+        // 正在拖、菜单开着、按着照片、选中了几张，或刚挂上新的一张还在给你看：等一会儿再看
+        if isBusy || Date() < peekUntil { return scheduleRetract() }
         if !zone.contains(NSEvent.mouseLocation) { hide() }
     }
 

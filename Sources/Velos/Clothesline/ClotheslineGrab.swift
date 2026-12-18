@@ -52,8 +52,8 @@ struct ClotheslineGrabArea: NSViewRepresentable {
         }
         view.onDragEnd = {
             model.draggingID = nil
-            // 拖完一张：绳子先别收，等鼠标回来接着拖
-            ClotheslineController.shared.holdUntilPointerReturnsToLine()
+            // 拖完一张：绳子多等几秒再收，好接着拖
+            ClotheslineController.shared.lingerAfterAction()
         }
         view.dragFiles = { model.dragFiles(id) }
         view.onMovedAway = { ids, intoFinder in model.movedAway(ids, intoFinder: intoFinder) }
@@ -216,8 +216,8 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
         Self.isShowingMenu = true
         NSMenu.popUpContextMenu(menuProvider(), with: event, for: self)
         Self.isShowingMenu = false
-        // 用完右键菜单：绳子先别收，等鼠标回来
-        ClotheslineController.shared.holdUntilPointerReturnsToLine()
+        // 用完右键菜单：绳子多等几秒再收
+        ClotheslineController.shared.lingerAfterAction()
     }
 
     // MARK: NSDraggingSource
@@ -288,7 +288,7 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
     /// 选了一种共享方式，或者没选就关了
     func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
         Self.isShowingMenu = false
-        ClotheslineController.shared.holdUntilPointerReturnsToLine()
+        ClotheslineController.shared.lingerAfterAction()
     }
 
     /// 拖拽时的预览保持照片的长宽比

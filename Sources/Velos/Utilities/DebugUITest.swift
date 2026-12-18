@@ -1404,6 +1404,9 @@ enum DebugUITest {
         let away = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
         controller.debugPointer(at: away)
         check("晾衣绳：鼠标离开，开始等 0.5 秒", controller.debugIsWaitingToRetract)
+        // 拖走一张、用完菜单之后：多等几秒，但鼠标不回来也会自己收起（以前会一直挂着）
+        controller.lingerAfterAction()
+        check("晾衣绳：刚做完一件事，鼠标不回来也在等着收起", controller.isRevealed && controller.debugIsWaitingToRetract)
         controller.debugFinishRetract(pointer: away)
         try? await Task.sleep(for: .milliseconds(600))
         check("晾衣绳：收起后面板和缩略图都释放", !controller.isRevealed && controller.debugPanel == nil && model.items.isEmpty)

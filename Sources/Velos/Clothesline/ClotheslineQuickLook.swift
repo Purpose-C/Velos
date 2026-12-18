@@ -127,8 +127,8 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
     /// 预览关上了（空格、Esc、点关闭按钮）：焦点还给原来的 App，空格按需还回去
     private func didClose() {
         saveEdits()
-        // 看完：绳子先别收，等鼠标回来
-        ClotheslineController.shared.holdUntilPointerReturnsToLine()
+        // 看完：绳子多等几秒再收
+        ClotheslineController.shared.lingerAfterAction()
         if let previousApp, !previousApp.isTerminated {
             previousApp.activate()
         }
