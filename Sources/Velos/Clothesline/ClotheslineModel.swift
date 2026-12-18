@@ -23,7 +23,7 @@ struct ClotheslineItem: Identifiable, Equatable {
 
 /// 晾衣绳上挂了什么、每张能做什么。
 /// 数据就是「最近截图」：钉住的挂在最左边，其余最新的在右边。只在绳子放下来时读缩略图，收起后释放。
-/// 屏幕放得下几张就挂几张
+/// 比一屏多时左右滑着看（设置里保留几张就有几张，加上钉住的）
 @MainActor
 final class ClotheslineModel: ObservableObject {
     @Published private(set) var items: [ClotheslineItem] = []
@@ -45,6 +45,9 @@ final class ClotheslineModel: ObservableObject {
     /// 第一次使用：绳子自己放下来，写一句怎么用（这时的提示文字）
     @Published var coachingText: String?
 
+    /// 滑了多远（点）：0 是最新的那头，越大看到的越早
+    @Published private(set) var scroll: CGFloat = 0
+
     /// 各张卡片的位置（窗口坐标，左上角为原点），由视图上报。面板只在鼠标在卡片上时接收点击，其余地方点击穿透
     var hitRects: [URL: CGRect] = [:]
     /// 屏幕上一次放得下几张
@@ -63,7 +66,7 @@ final class ClotheslineModel: ObservableObject {
         let pinned = all.filter(\.pinned).sorted {
             (order.firstIndex(of: $0.url.lastPathComponent) ?? 0) < (order.firstIndex(of: $1.url.lastPathComponent) ?? 0)
         }
-        let loose = Array(all.filter { !$0.pinned }.prefix(visibleCount).reversed())
+        let loose = Array(all.filter { !$0.pinned }.reversed())
         let known = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         items = (pinned + loose).compactMap { entry in
             // 已经挂着的：图不用重新读（只是钉住、取消钉住时不会闪一下）
@@ -75,6 +78,7 @@ final class ClotheslineModel: ObservableObject {
             return ClotheslineItem(entry: entry, thumb: thumb, tilt: Self.tilt(for: entry.url))
         }
         selectedIDs.formIntersection(items.map(\.id))
+        scroll(by: 0)   // 少了几张：别停在空的地方
         refreshSaved()
     }
 
@@ -96,6 +100,7 @@ final class ClotheslineModel: ObservableObject {
         selectedIDs = []
         doneIDs = []
         anchorID = nil
+        scroll = 0
     }
 
     /// 最左边钉住的有几张
@@ -110,6 +115,16 @@ final class ClotheslineModel: ObservableObject {
 
     /// 一阵风：卡片轻轻晃一下
     func breeze() { gust += 1 }
+
+    // MARK: - 左右滑
+
+    func scroll(by delta: CGFloat) {
+        let next = min(ClotheslineLayout.maxScroll(count: items.count, visible: visibleCount), max(0, scroll + delta))
+        if next != scroll { scroll = next }
+    }
+
+    /// 回到最新的那头
+    func scrollToNewest() { if scroll != 0 { scroll = 0 } }
 
     // MARK: - 选择（移植自 Picline 的 Line.select）
 

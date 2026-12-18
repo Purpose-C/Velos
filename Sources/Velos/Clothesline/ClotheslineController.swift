@@ -127,6 +127,7 @@ final class ClotheslineController {
         old.contentView = NSView()
         old.orderOut(nil)
         let fresh = ClotheslinePanel(content: content ?? NSView())
+        fresh.onScroll = old.onScroll
         fresh.setFrame(old.frame, display: false)
         fresh.ignoresMouseEvents = old.ignoresMouseEvents
         panel = fresh
@@ -376,8 +377,30 @@ final class ClotheslineController {
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
         let panel = ClotheslinePanel(content: host)
+        panel.onScroll = { [weak self] event in self?.scrolled(event) }
+        panel.onEmptyClick = { [weak self] in self?.hide() }   // 点在照片之间的空处：和点绳子外面一样
         self.panel = panel
         return panel
+    }
+
+    /// 双指左右滑、滚轮：看更早的
+    private func scrolled(_ event: NSEvent) {
+        let delta = abs(event.scrollingDeltaX) >= abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
+        model.scroll(by: event.hasPreciseScrollingDeltas ? delta : delta * 12)
+        // 鼠标没动、卡片动了：等卡片排好，重新看鼠标指着的是哪张（空格、Delete 按它来）
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isRevealed else { return }
+            self.updateWhileRevealed(NSEvent.mouseLocation)
+        }
+    }
+
+    /// 在绳子上面的菜单栏那里滑：那一条不归绳子的面板，由全局监听转过来
+    private func scrolledElsewhere(_ event: NSEvent) {
+        guard isRevealed, let panel, let screen = panel.screen else { return }
+        let point = NSEvent.mouseLocation
+        guard point.y >= panel.frame.maxY, point.x >= screen.frame.minX, point.x <= screen.frame.maxX,
+              point.y <= screen.frame.maxY + 1 else { return }
+        scrolled(event)
     }
 
     private func historyChanged() {
@@ -385,7 +408,10 @@ final class ClotheslineController {
         // 先截的先飞
         let flight = waitingFlights.isEmpty ? nil : waitingFlights.removeFirst()
         let flyingID = flight == nil ? nil : ScreenshotHistory.entries().first { !$0.pinned }?.url
-        if let flyingID { model.flyingID = flyingID }
+        if let flyingID {
+            model.flyingID = flyingID
+            model.scrollToNewest()   // 新的挂在最右边：正滑着看旧的时也回来接它
+        }
         if isRevealed { model.reload() }
         guard let screen = pendingPeekScreen else { return }
         // 连着截了几张、后面的还没写好：留着，等它们写好时接着放
@@ -580,8 +606,14 @@ final class ClotheslineController {
         if !ClotheslineGrabView.isDragging {
             let local = panel.convertPoint(fromScreen: point)
             let flipped = CGPoint(x: local.x, y: panel.frame.height - local.y)
-            let hit = model.hitRects.first { $0.value.insetBy(dx: -4, dy: -4).contains(flipped) }?.key
-            let overCard = hit != nil
+            // 按从左到右找：钉住的在前面，别的从它们后面滑过时算钉住的那张
+            let hit = model.items.first { model.hitRects[$0.id]?.insetBy(dx: -4, dy: -4).contains(flipped) == true }?.id
+            var overCard = hit != nil
+            // 比一屏多时：从绳子上方到照片下沿这一整条（包括空隙）都接收鼠标，在哪里都能滑
+            if !overCard, model.items.count > model.visibleCount {
+                let band = model.hitRects.values.reduce(CGRect.null) { $0.union($1) }
+                overCard = !band.isNull && flipped.x >= 0 && flipped.x <= panel.frame.width && flipped.y >= 0 && flipped.y <= band.maxY + 4
+            }
             if panel.ignoresMouseEvents == overCard { panel.ignoresMouseEvents = !overCard }
             // 鼠标停在卡片上时借用空格键（快速查看），离开就还回去
             ClotheslineQuickLook.shared.pointerOver(model.items.map(\.entry), index: hit.flatMap { id in model.items.firstIndex { $0.id == id } })
@@ -624,12 +656,16 @@ final class ClotheslineController {
         if !zone.contains(NSEvent.mouseLocation) { hide() }
     }
 
-    /// 绳子放下来期间：点绳子外面任何地方（包括菜单栏）就收起
+    /// 绳子放下来期间：点绳子外面任何地方（包括菜单栏）就收起；在菜单栏上滑动也能滑绳子
     private func installClickMonitors() {
         guard clickMonitors.isEmpty else { return }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { _ in
             MainActor.assumeIsolated { ClotheslineController.shared.clickedElsewhere(at: NSEvent.mouseLocation) }
         }) { clickMonitors.append(global) }
+        if let scroll = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel, handler: { event in
+            nonisolated(unsafe) let event = event   // 全局监听总在主线程回调
+            MainActor.assumeIsolated { ClotheslineController.shared.scrolledElsewhere(event) }
+        }) { clickMonitors.append(scroll) }
     }
 
     private func removeClickMonitors() {
@@ -685,6 +721,22 @@ final class ClotheslinePanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// 双指滑动、滚轮
+    var onScroll: ((NSEvent) -> Void)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, let onScroll {
+            onScroll(event)
+        } else {
+            super.sendEvent(event)
+        }
+    }
+
+    /// 点在照片之间的空处（照片自己会处理点击，到不了这里）
+    var onEmptyClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) { onEmptyClick?() }
 
     /// 挂在菜单栏下面，和屏幕一样宽
     func place(on screen: NSScreen) {

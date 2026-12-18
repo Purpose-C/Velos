@@ -63,7 +63,7 @@ import VelosOCRKit
         let start = Date().addingTimeInterval(-10_000)
         try hang(picture(0), date: start)
         ScreenshotHistory.shared.setPinned(ScreenshotHistory.entries(), true)
-        for seed in 1...25 { try hang(picture(seed), date: start.addingTimeInterval(Double(seed))) }
+        for seed in 1...30 { try hang(picture(seed), date: start.addingTimeInterval(Double(seed))) }
         let old = ScreenshotHistory.entries().first { $0.pinned }
         let pinned = try #require(old)
         ScreenshotHistory.shared.setPinned([pinned], false, visible: 8)
@@ -71,6 +71,17 @@ import VelosOCRKit
         #expect(!newest.pinned)
         #expect(ScreenshotHistory.shared.image(for: newest).flatMap(ScreenshotHistory.pixelHash) == ScreenshotHistory.pixelHash(picture(0)))
         #expect(FileManager.default.fileExists(atPath: newest.thumbnailURL.path))
+    }
+
+    @Test func 超出保留数量_最旧的走_钉住的留着() throws {
+        ScreenshotHistory.debugDirectory = try folder()
+        let start = Date().addingTimeInterval(-10_000), keep = ScreenshotHistory.retention
+        try hang(picture(0), date: start)
+        ScreenshotHistory.shared.setPinned(ScreenshotHistory.entries(), true)
+        for seed in 1...(keep + 5) { try hang(picture(seed), date: start.addingTimeInterval(Double(seed))) }
+        let left = ScreenshotHistory.entries()
+        #expect(left.count == keep + 1 && left.filter(\.pinned).count == 1)
+        #expect(ScreenshotHistory.keep(0) == 25 && ScreenshotHistory.keep(50) == 50 && ScreenshotHistory.keep(7) == 25)
     }
 
     @Test func 取消钉住不久前的图_还是同一张_回到按时间该在的位置() throws {

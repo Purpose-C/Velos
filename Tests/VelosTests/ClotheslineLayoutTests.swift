@@ -5,15 +5,26 @@ import Testing
 /// 晾衣绳的排列：居中、间隔一致、挂不下时挤近一点但不出屏幕；绳子中间往下坠
 @Suite struct ClotheslineLayoutTests {
     @Test func 照片居中_间隔一致() {
-        let xs = (0..<3).map { ClotheslineLayout.x(index: $0, count: 3, width: 1440) }
+        let xs = (0..<3).map { ClotheslineLayout.x(index: $0, count: 3, width: 1440, visible: 8) }
         #expect(abs(xs[1] - 720) < 0.01)
         #expect(abs((xs[1] - xs[0]) - ClotheslineLayout.spacing) < 0.01)
     }
 
-    @Test func 挂不下时挤近_不超出屏幕() {
-        let count = 12
-        let xs = (0..<count).map { ClotheslineLayout.x(index: $0, count: count, width: 1000) }
-        #expect(xs.first! >= 100 - 0.01 && xs.last! <= 900 + 0.01)
+    /// 20 张、一屏 8 张：每一张都能滑到完整露出来的位置
+    @Test(arguments: [0, 3, 7]) func 比一屏多时_每张都滑得到(pinned: Int) {
+        let width: CGFloat = 1710, count = 20, visible = 8
+        let end = ClotheslineLayout.maxScroll(count: count, visible: visible)
+        func shown(_ index: Int, _ scroll: CGFloat) -> CGFloat {
+            let x = ClotheslineLayout.x(index: index, count: count, width: width, visible: visible, scroll: scroll, pinned: pinned)
+            #expect(scroll > 0 || index < count - 1 || x < width - ClotheslineLayout.cardWidth / 2)
+            return ClotheslineLayout.visibility(x: x, index: index, count: count, width: width, visible: visible, pinned: pinned)
+        }
+        for index in 0..<count {
+            let best = stride(from: 0, through: end, by: ClotheslineLayout.spacing).map { shown(index, $0) }.max() ?? 0
+            #expect(best > 0.99, "第 \(index) 张滑不到")
+        }
+        #expect(shown(count - 1, 0) > 0.99)                        // 一放下来最新的就在
+        if pinned == 0 { #expect(shown(count - visible - 1, 0) > 0.05) }   // 再早一张露个边，看得出左边还有
     }
 
     @Test func 屏幕越宽挂得越多() {

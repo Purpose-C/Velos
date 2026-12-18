@@ -7,7 +7,7 @@ import ImageIO
 ///
 /// - 只存在本机：~/Library/Application Support/<Velos 的标识>/History，每张一个无损 PNG 加一个小缩略图
 /// - 钉在绳上的（pinned.json 里记着文件名）不会因为数量超了被挤掉
-/// - 除了钉住的，保留最新 20 张
+/// - 除了钉住的，保留最新 25 / 50 / 100 张（设置里选，默认 25），更早的移到废纸篓
 /// - 不占内存：平时不读取，只在放下晾衣绳时读缩略图
 /// - 设置里关掉晾衣绳时，整个文件夹移到废纸篓（叫「晾衣绳上的截图 日期」，还能放回来）
 /// - 文件名就是时间和缩放倍数，例如 20261114-140301-123@2x.png，不另存索引
@@ -16,7 +16,10 @@ final class ScreenshotHistory {
     static let shared = ScreenshotHistory()
 
     /// 保留几张（钉住的不算）
-    nonisolated static let retention = 20
+    nonisolated static var retention: Int { keep(AppIdentity.defaults.integer(forKey: "clotheslineKeep")) }
+    /// 能选的张数，第一个是默认。不做「不限」：几百张一起挂，放下绳子会明显卡一下，也越来越像图库
+    nonisolated static let keepChoices = [25, 50, 100]
+    nonisolated static func keep(_ stored: Int) -> Int { keepChoices.contains(stored) ? stored : keepChoices[0] }
     /// 缩略图最长边（像素）：卡片约 150 点宽，2x 屏上要 300 像素以上才清楚
     nonisolated static let thumbnailSize = 420
 
@@ -217,10 +220,14 @@ final class ScreenshotHistory {
         }
     }
 
-    /// 只留最新的 retention 张（钉住的不算、也不删）
+    /// 只留最新的 retention 张（钉住的不算、也不动），更早的原图移到废纸篓，还能找回来
     nonisolated private static func prune() {
         for old in entries().filter({ !$0.pinned }).dropFirst(retention) {
-            try? FileManager.default.removeItem(at: old.url)
+            #if DEBUG
+            // 自测的图直接删掉，不放进用户的废纸篓
+            if debugDirectory != nil { try? FileManager.default.removeItem(at: old.url) }
+            #endif
+            try? FileManager.default.trashItem(at: old.url, resultingItemURL: nil)
             try? FileManager.default.removeItem(at: old.thumbnailURL)
         }
     }

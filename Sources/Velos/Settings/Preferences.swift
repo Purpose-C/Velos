@@ -80,7 +80,7 @@ final class Preferences: ObservableObject {
         case screenshotHotkey, recordingHotkey, translateHotkey
         case screenshotFullHotkey, recordingFullHotkey, translateFullHotkey
         case windowShadow, windowCorners
-        case clotheslineHotkey, clotheslineEnabled, clotheslineHover
+        case clotheslineHotkey, clotheslineEnabled, clotheslineHover, clotheslineKeep
         case ocrSmartLayout, ocrDetectsQRCodes, ocrPreferredLanguage, translateWindowPinnedByDefault
         case enabledEngines, defaultEngine, llmPrompt
         case defaultTargetLanguage, translateAutoCopy, speechRate
@@ -122,6 +122,8 @@ final class Preferences: ObservableObject {
     @Published var clotheslineEnabled: Bool { didSet { Self.save(clotheslineEnabled, .clotheslineEnabled) } }
     /// 按住 ⌥ 把鼠标移到屏幕最上面时放下晾衣绳
     @Published var clotheslineHover: Bool { didSet { Self.save(clotheslineHover, .clotheslineHover) } }
+    /// 绳上保留最新几张（ScreenshotHistory.keepChoices），钉住的不算
+    @Published var clotheslineKeep: Int { didSet { Self.save(clotheslineKeep, .clotheslineKeep) } }
 
     // MARK: 录屏
     @Published var recordingResolution: RecordingResolution { didSet { Self.save(recordingResolution.rawValue, .recordingResolution) } }
@@ -202,6 +204,7 @@ final class Preferences: ObservableObject {
         windowCorners = Self.load(.windowCorners, true)
         clotheslineEnabled = Self.load(.clotheslineEnabled, true)
         clotheslineHover = Self.load(.clotheslineHover, true)
+        clotheslineKeep = ScreenshotHistory.keep(Self.load(.clotheslineKeep, 0))
 
         recordingResolution = Self.loadEnum(.recordingResolution, RecordingResolution.native)
         recordingFrameRate = Self.loadEnum(.recordingFrameRate, RecordingFrameRate.fps60)
@@ -258,7 +261,7 @@ final class Preferences: ObservableObject {
         sync(\.imageFormat); sync(\.jpegQuality); sync(\.screenshotIncludesCursor); sync(\.screenshotSaveAs1x)
         sync(\.screenshotCornerRadius); sync(\.screenshotCopyToClipboard); sync(\.screenshotSaveToFile)
         sync(\.screenshotShowThumbnail); sync(\.hideThumbnailAfterPaste); sync(\.windowShadow); sync(\.windowCorners)
-        sync(\.clotheslineEnabled); sync(\.clotheslineHover)
+        sync(\.clotheslineEnabled); sync(\.clotheslineHover); sync(\.clotheslineKeep)
         sync(\.recordingResolution); sync(\.recordingFrameRate); sync(\.videoCodec); sync(\.videoQuality)
         sync(\.recordSystemAudio); sync(\.recordMicrophone); sync(\.microphoneDeviceID); sync(\.recordingShowsCursor)
         sync(\.recordingCountdown); sync(\.highlightClicks); sync(\.recordingShowThumbnail); sync(\.gifFrameRate); sync(\.gifMaxWidth)
