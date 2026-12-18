@@ -183,13 +183,16 @@ final class ClotheslineModel: ObservableObject {
 
     /// 保存到截图文件夹（按设置的格式），原来缩略图上的「保存」
     func save(_ id: URL) {
-        let photos = targets(id)
-        for item in photos {
+        var saved: [ClotheslineItem] = []
+        for item in targets(id) {
             guard let capture = capture(of: item) else { continue }
-            // 存好后右键菜单里多出「在访达中显示」
-            ScreenshotOutput.save(capture) { [weak self] _ in self?.refreshSaved() }
+            // 真的存好了才说「已存好」；右键菜单里多出「在访达中显示」
+            ScreenshotOutput.save(capture) { [weak self] _ in
+                saved.append(item)
+                self?.refreshSaved()
+                self?.showDone("已存好", on: saved)
+            }
         }
-        if !photos.isEmpty { showDone("已存好", on: photos) }
     }
 
     /// 钉到屏幕上（钉图窗口）

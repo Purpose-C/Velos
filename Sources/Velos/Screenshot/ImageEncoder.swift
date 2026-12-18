@@ -23,7 +23,10 @@ enum ImageEncoder {
             kCGImagePropertyDPIWidth: 72 * scale,
             kCGImagePropertyDPIHeight: 72 * scale,
         ]
-        if format != .png {
+        if format == .png {
+            // 固定用 UP 滤波：系统默认每一行都试好几种再挑，全屏截图要慢一倍，体积只小几个百分点；像素完全一样
+            properties[kCGImagePropertyPNGDictionary] = [kCGImagePropertyPNGCompressionFilter: IMAGEIO_PNG_FILTER_UP]
+        } else {
             properties[kCGImageDestinationLossyCompressionQuality] = quality
         }
         // 切了圆角的图四角透明：PNG、HEIC 保留透明；JPEG 不支持透明，圆角外填白色。其他截图本来不透明，去掉 alpha 通道

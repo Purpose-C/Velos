@@ -349,6 +349,16 @@ final class RecordingManager: ObservableObject {
         }
     }
 
+    /// 退出 Velos 前：正在录的先停下来存好（正在开始、正在收尾的等它完成）
+    func finishBeforeQuit() async {
+        while state == .starting { try? await Task.sleep(for: .milliseconds(50)) }
+        if isRecording { await stop() }
+        while state == .stopping { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    /// 现在退出会丢掉录屏
+    var needsFinishing: Bool { isRecording || state == .starting || state == .stopping }
+
     private func showError(_ title: String, _ error: Error) {
         PermissionManager.shared.refresh()
         if !PermissionManager.shared.screenRecordingGranted {

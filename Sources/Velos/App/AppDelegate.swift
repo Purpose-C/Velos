@@ -68,6 +68,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { ClotheslineQuickLook.shared.release(panel) }
 
 
+    /// 正在录屏时退出（菜单、⌘Q、注销、关机）：先把录屏存好再退
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !SettingsProcess.isSettingsProcess, RecordingManager.shared.needsFinishing else { return .terminateNow }
+        Task { @MainActor in
+            await RecordingManager.shared.finishBeforeQuit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     /// 退出前：晾衣绳上暂存着等撤销的，按原来的意思处理掉（取下的进废纸篓）
     func applicationWillTerminate(_ notification: Notification) {
         guard !SettingsProcess.isSettingsProcess else { return }

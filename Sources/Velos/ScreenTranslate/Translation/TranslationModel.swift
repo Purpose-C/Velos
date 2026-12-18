@@ -64,8 +64,9 @@ final class TranslationModel: ObservableObject {
     private let detector = LanguageDetector(preferredLanguages: TranslateLanguage.systemPreferred)
     private var debounce: Task<Void, Never>?
     private var isLoading = true
-    /// 这次翻译请求的原文（翻译期间原文又改了，就丢弃旧结果）
-    private var requestedText = ""
+    /// 第几次翻译请求：换了引擎、语言、原文或重新翻译后，之前还没回来的结果一律作废
+    private var request = 0
+    private var onlineTask: Task<Void, Never>?
 
     /// 实际使用的原文语言
     var sourceLanguage: TranslateLanguage { sourceChoice ?? detected ?? .english }
@@ -140,13 +141,15 @@ final class TranslationModel: ObservableObject {
     /// 立即翻译（换语言、⌘R 重新翻译时）
     func translate() {
         debounce?.cancel()
+        request += 1
+        onlineTask?.cancel()
+        isPartial = false
         let text = sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             translation = ""
             status = .idle
             return
         }
-        requestedText = sourceText
         let source = sourceLanguage, target = targetLanguage
         engineNotice = nil
         if engine != .apple {
@@ -180,19 +183,19 @@ final class TranslationModel: ObservableObject {
         }
         status = .translating
         isPartial = false
-        Task { @MainActor in
+        let request = request
+        onlineTask = Task { @MainActor in
             let started = ContinuousClock.now
             do {
                 // 大模型：译文一边生成一边显示
                 // 外层任务已经持有 self，这里直接用（不再写 [weak self]：和外层的强引用矛盾，编译器会警告）
                 let output = try await current.translate(text, from: source, to: target) { partial in
-                    guard text == self.sourceText, source == self.sourceLanguage, target == self.targetLanguage,
-                          self.status == .translating else { return }
+                    guard request == self.request, self.status == .translating else { return }
                     self.translation = partial
                     self.isPartial = true
                 }
+                guard request == self.request else { return }
                 isPartial = false
-                guard text == sourceText, source == sourceLanguage, target == targetLanguage else { return }
                 translation = output
                 if !failures.isEmpty {
                     engine = current
@@ -202,7 +205,7 @@ final class TranslationModel: ObservableObject {
                 Log.capture.notice("截屏翻译：\(current.displayName, privacy: .public) 翻译完成，耗时 \((ContinuousClock.now - started).formatted(.units(allowed: [.milliseconds])), privacy: .public)")
             } catch is CancellationError {
             } catch {
-                guard text == sourceText else { return }
+                guard request == self.request else { return }
                 let reason = "\(current.displayName) 失败（\(error.localizedDescription)）"
                 Log.capture.error("截屏翻译：\(reason, privacy: .public)")
                 translateOnline(text: text, source: source, target: target, chain: Array(chain.dropFirst()),
@@ -217,10 +220,11 @@ final class TranslationModel: ObservableObject {
         // 自测：用假的 Apple 翻译（自测机器上没有下载语言包，也不能弹下载提示）
         if let stub = Self.debugTranslator {
             status = .translating
+            let request = request
             Task { @MainActor in
                 do {
                     let output = try await stub(sourceText, source, target)
-                    guard requestedText == sourceText else { return }
+                    guard request == self.request else { return }
                     translation = output
                     status = .done
                 } catch {
@@ -231,6 +235,7 @@ final class TranslationModel: ObservableObject {
         }
         #endif
         status = .checking
+        let request = request
         Task { @MainActor in
             let started = ContinuousClock.now
             let availability: LanguageAvailability.Status
@@ -239,7 +244,7 @@ final class TranslationModel: ObservableObject {
             } else {
                 availability = await LanguageAvailability().status(from: source.localeLanguage, to: target.localeLanguage)
             }
-            guard requestedText == sourceText, source == sourceLanguage, target == targetLanguage else { return }
+            guard request == self.request else { return }
             // 快速通道：语言包已下载时直接翻译，不经过窗口（macOS 26 起）
             if #available(macOS 26.0, *), availability == .installed {
                 status = .translating
@@ -247,17 +252,18 @@ final class TranslationModel: ObservableObject {
                 do {
                     // 逐段显示：每翻好一段就更新，长文不用等整篇翻完
                     let output = try await AppleTranslator.shared.translateByParagraph(text, from: source, to: target) { partial in
-                        guard text == sourceText, source == sourceLanguage, target == targetLanguage else { return }
+                        guard request == self.request else { return }
                         translation = partial
                         isPartial = true
                     }
-                    guard text == sourceText, source == sourceLanguage, target == targetLanguage else { return }
+                    guard request == self.request else { return }
                     translation = output
                     isPartial = false
                     status = .done
                     Log.capture.notice("截屏翻译：Apple 翻译完成（直接），耗时 \((ContinuousClock.now - started).formatted(.units(allowed: [.milliseconds])), privacy: .public)，\(source.rawValue, privacy: .public) → \(target.rawValue, privacy: .public)")
                 } catch is CancellationError {
                 } catch {
+                    guard request == self.request else { return }
                     Log.capture.error("截屏翻译：Apple 翻译失败 \(String(describing: error), privacy: .public)")
                     appleFailed(Self.describe(error), source: source, target: target, alreadyFellBack: keepNotice)
                 }
@@ -299,6 +305,7 @@ final class TranslationModel: ObservableObject {
     /// 由 .translationTask 调用：拿到系统的翻译会话后翻译当前原文
     func perform(session: TranslationSession) async {
         let text = sourceText
+        let request = request
         let started = ContinuousClock.now
         do {
             if status == .needsDownload {
@@ -307,13 +314,14 @@ final class TranslationModel: ObservableObject {
                 status = .translating
             }
             let response = try await session.translate(text)
-            guard text == sourceText else { return }   // 翻译期间原文又改了：等下一次
+            guard request == self.request else { return }   // 翻译期间换了原文、语言或引擎：等那一次
             translation = LanguageRules.normalizedChinese(response.targetText, target: targetLanguage)
             status = .done
             Log.capture.notice("截屏翻译：Apple 翻译完成，耗时 \((ContinuousClock.now - started).formatted(.units(allowed: [.milliseconds])), privacy: .public)，\(self.sourceLanguage.rawValue, privacy: .public) → \(self.targetLanguage.rawValue, privacy: .public)")
         } catch is CancellationError {
             // 窗口关闭或换了新的翻译请求
         } catch {
+            guard request == self.request else { return }
             status = .failed(Self.describe(error))
             Log.capture.error("截屏翻译：Apple 翻译失败 \(String(describing: error), privacy: .public)")
         }

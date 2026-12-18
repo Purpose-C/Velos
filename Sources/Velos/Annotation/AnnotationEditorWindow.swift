@@ -28,10 +28,15 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
     /// 图片四周露出的暖色「桌面」宽度：一眼看清图片的边界
     static let margin: CGFloat = 30
 
+    /// 没点完成、保存、钉图就关掉了窗口（Esc、关闭按钮）
+    private var onDiscard: (() -> Void)?
+
+    /// - Parameter onDiscard: 什么都没做就关掉时调用（长截图直接进编辑窗口，还没有存在任何地方）
     @discardableResult
-    static func open(_ capture: CapturedImage) -> AnnotationEditorWindowController? {
+    static func open(_ capture: CapturedImage, onDiscard: (() -> Void)? = nil) -> AnnotationEditorWindowController? {
         guard let image = capture.image else { return nil }
         let editor = AnnotationEditorWindowController(capture: capture, image: image)
+        editor.onDiscard = onDiscard
         openEditors.append(editor)
         editor.present()
         return editor
@@ -218,15 +223,18 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         case .longCapture: break   // 编辑窗口没有长截图按钮
         case .pin:
             guard let image = render() else { return }
+            let isUnsaved = onDiscard != nil   // 长截图直接进来的：钉图时也留一份
+            onDiscard = nil
             window.close()
             _ = PinManager.shared.pin(CapturedImage(image: image, scale: capture.scale, sourceRect: capture.sourceRect))
-            if !annotator.document.isEmpty { ScreenshotHistory.shared.record(image, scale: capture.scale) }
+            if isUnsaved || !annotator.document.isEmpty { ScreenshotHistory.shared.record(image, scale: capture.scale) }
         }
     }
 
     /// 完成：按设置复制、显示缩略图（save 为 true 时同时保存）
     private func finish(save: Bool) {
         guard let image = render() else { return }
+        onDiscard = nil
         window.close()
         ScreenshotOutput.deliver(image, scale: capture.scale, sourceRect: capture.sourceRect, forceSave: save, shutter: false)
     }
@@ -318,6 +326,8 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         annotator.endTextEditing()
         Self.openEditors.removeAll { $0 === self }
+        onDiscard?()
+        onDiscard = nil
     }
 
     #if DEBUG

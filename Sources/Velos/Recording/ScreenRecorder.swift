@@ -66,6 +66,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var framesWritten = 0
     private var framesDropped = 0
     private var lastFrameTime = CMTime.zero
+    private var reportedWriteFailure = false
 
     // 只在 audioQueue 上读写
     private var mixer: AudioMixer?
@@ -75,6 +76,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     init(settings: Settings) throws {
         self.settings = settings
         writer = try AVAssetWriter(outputURL: settings.outputURL, fileType: .mp4)
+        // 每 10 秒把索引写进文件一次：万一崩溃、断电，已经录的部分还能打开（不然整个文件都打不开）
+        writer.movieFragmentInterval = CMTime(value: 10, timescale: 1)
         videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: Self.videoSettings(for: settings))
         videoInput.expectsMediaDataInRealTime = true
         if settings.capturesSystemAudio || settings.capturesMicrophone {
@@ -233,6 +236,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             discardOutput()
             throw RecorderError.noFrames
         }
+        // 中途已经写失败了：不能再收尾（会抛异常闪退），已经分段存下的部分留在文件里
+        guard writer.status == .writing else { throw RecorderError.writeFailed(writer.error) }
         videoInput.markAsFinished()
         audioInput?.markAsFinished()
         writer.endSession(atSourceTime: CMTimeMaximum(endTime, lastFrame))
@@ -272,6 +277,12 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             lastFrameTime = adjusted
         } else {
             framesDropped += 1
+            // 写不进去了（例如磁盘满了）：马上停下来告诉用户，不要让计时一直走、其实什么都没录
+            if writer.status == .failed, !reportedWriteFailure {
+                reportedWriteFailure = true
+                let error = RecorderError.writeFailed(writer.error)
+                DispatchQueue.main.async { self.onInterrupted?(error) }
+            }
         }
     }
 

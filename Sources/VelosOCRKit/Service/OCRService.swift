@@ -28,6 +28,8 @@ public enum OCRService {
 public struct OCRRequest: Codable, Sendable {
     public var pointWidth: Double
     public var pointHeight: Double
+    /// 指定识别语言；nil 为自动
+    public var language: String?
     public var preferredLanguages: [String]
     public var selectsBestCandidate: Bool
     public var detectsQRCodes: Bool
@@ -36,6 +38,7 @@ public struct OCRRequest: Codable, Sendable {
     public init(pointSize: CGSize, options: TextRecognizer.Options) {
         pointWidth = pointSize.width
         pointHeight = pointSize.height
+        language = options.language?.rawValue
         preferredLanguages = options.preferredLanguages.map(\.rawValue)
         selectsBestCandidate = options.selectsBestCandidate
         detectsQRCodes = options.detectsQRCodes
@@ -44,6 +47,7 @@ public struct OCRRequest: Codable, Sendable {
 
     public var options: TextRecognizer.Options {
         var options = TextRecognizer.Options()
+        options.language = language.flatMap(TranslateLanguage.init(rawValue:))
         options.preferredLanguages = preferredLanguages.compactMap(TranslateLanguage.init(rawValue:))
         options.selectsBestCandidate = selectsBestCandidate
         options.detectsQRCodes = detectsQRCodes

@@ -81,7 +81,7 @@ final class ScreenshotHistory {
         let manager = FileManager.default
         do {
             try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-            let name = fileName(date: date, scale: scale)
+            let name = freeName(date: date, scale: scale)
             // 同一张图（像素完全一样）已经挂着：不再挂一份，把原来那张挪到最新（移到绳子最右边）
             let hash = pixelHash(image)
             var hashes = loadHashes()
@@ -185,6 +185,16 @@ final class ScreenshotHistory {
         saveHashes(hashes)
     }
 
+    /// 没被占用的文件名：同一毫秒来了两张时往后挪 1 毫秒，不互相覆盖
+    nonisolated private static func freeName(date: Date, scale: CGFloat) -> String {
+        var date = date
+        while true {
+            let name = fileName(date: date, scale: scale)
+            if !FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path) { return name }
+            date.addTimeInterval(0.001)
+        }
+    }
+
     /// 把已有的一张改成新的文件名（时间变成现在，挪到最新）；钉住的照样钉住
     nonisolated private static func renameEntry(_ old: String, to new: String, hashes: inout [String: String]) {
         let manager = FileManager.default
@@ -227,18 +237,24 @@ final class ScreenshotHistory {
         return (try? JSONDecoder().decode([String].self, from: data)) ?? []
     }
 
-    /// 钉住 / 取消钉住：钉住的挂在绳子最左边，不会被新的挤掉
-    /// - Parameter prunes: 取消钉住后按数量删掉多出来的（拿去暂存撤销时不删：它们马上就搬走了）
-    func setPinned(_ entries: [Entry], _ pinned: Bool, prunes: Bool = true) {
-        var names = Self.pinnedNames()
-        for entry in entries {
-            let name = entry.url.lastPathComponent
-            names.removeAll { $0 == name }
-            if pinned { names.append(name) }
-        }
+    /// 钉住 / 取消钉住：钉住的挂在绳子最左边，不会被新的挤掉。
+    /// - Parameter refreshes: 取消钉住后当作刚截的，挪到最右边（很久以前的图不会一取消钉住就不见了）；
+    ///   拿去暂存撤销时不用
+    func setPinned(_ entries: [Entry], _ pinned: Bool, refreshes: Bool = true) {
+        Self.writeLock.lock()
+        defer { Self.writeLock.unlock() }
+        let changed = Set(entries.map(\.url.lastPathComponent))
+        var names = Self.pinnedNames().filter { !changed.contains($0) }
+        if pinned { names += entries.map(\.url.lastPathComponent) }
         try? FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(names).write(to: Self.pinnedFile, options: .atomic)
-        if !pinned, prunes { Self.prune() }
+        if !pinned, refreshes {
+            var hashes = Self.loadHashes()
+            for entry in entries.sorted(by: { $0.date < $1.date }) {
+                Self.renameEntry(entry.url.lastPathComponent, to: Self.freeName(date: Date(), scale: entry.scale), hashes: &hashes)
+            }
+            Self.saveHashes(hashes)
+        }
         Self.postChange()
     }
 

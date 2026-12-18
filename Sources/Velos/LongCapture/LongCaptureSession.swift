@@ -24,21 +24,27 @@ final class LongCaptureSession {
     /// 拼好的长度（像素）
     private var length = 0
     private var hasScrolled = false
+    /// 已经提示过到了长度上限
+    private var toldLimit = false
     private let autoScroll: LongCaptureAutoScroll
 
     /// 长截图期间的 Esc（焦点在被截的 App 里，只能注册成全局快捷键）
     private var escapeKey: UInt32?
 
     init(region: CGRect, screen: NSScreen) {
-        // 对齐到整点：Retina 屏上选区常落在半点上（例如 y = 353.5），ScreenCaptureKit 会把它扩成整点再缩放，
-        // 截到的画面被重新采样，滚动前后的像素对不齐，拼接就会接不上
-        self.region = CGRect(x: region.minX.rounded(), y: region.minY.rounded(),
-                             width: region.width.rounded(), height: region.height.rounded())
+        self.region = Self.wholePoints(region)
         self.screen = screen
         scale = screen.backingScaleFactor
         engine = LongCaptureEngine()
         overlay = LongCaptureOverlay(screen: screen, region: region)
         autoScroll = LongCaptureAutoScroll(region: self.region)
+    }
+
+    /// 对齐到整点：Retina 屏上选区常落在半点上（例如 y = 353.5），ScreenCaptureKit 会把它扩成整点再缩放，
+    /// 截到的画面被重新采样，滚动前后的像素对不齐，拼接就会接不上。往里收，不会多截到选区外面、屏幕外面
+    nonisolated static func wholePoints(_ rect: CGRect) -> CGRect {
+        let minX = rect.minX.rounded(.up), minY = rect.minY.rounded(.up)
+        return CGRect(x: minX, y: minY, width: max(1, rect.maxX.rounded(.down) - minX), height: max(1, rect.maxY.rounded(.down) - minY))
     }
 
     func start() {
@@ -100,7 +106,12 @@ final class LongCaptureSession {
         case .moved:
             break
         case .limitReached:
-            if autoScroll.isActive { autoScroll.stop(.limit) }
+            if autoScroll.isActive {
+                autoScroll.stop(.limit)
+            } else if !toldLimit {
+                overlay.message = "长图已到长度上限，后面的不再拼接"
+            }
+            toldLimit = true
         case .lost, .started, .unchanged:
             break   // 过程中不出提示：往回滚一点就能接上
         }
@@ -158,7 +169,13 @@ final class LongCaptureSession {
             switch finish {
             case .edit:
                 // 直接打开编辑窗口（按原像素宽度显示、可滚动、可标注），完成后再复制 / 保存
-                AnnotationEditorWindowController.open(CapturedImage(image: image, scale: scale, sourceRect: sourceRect))
+                // 什么都没做就关掉编辑窗口：长图不丢，没标注的原图挂到绳上（没开晾衣绳就显示缩略图）
+                let capture = CapturedImage(image: image, scale: scale, sourceRect: sourceRect)
+                AnnotationEditorWindowController.open(capture) { [scale] in
+                    guard Preferences.shared.historyEnabled else { return ThumbnailManager.shared.show(capture) }
+                    ClotheslineController.shared.showNextCapture(near: sourceRect, image: image)
+                    ScreenshotHistory.shared.record(image, scale: scale)
+                }
             case .pin:
                 // 钉在屏幕上：长图在钉图窗口里滚动查看，⌥ + 滚轮缩放
                 _ = PinManager.shared.pin(CapturedImage(image: image, scale: scale, sourceRect: sourceRect))

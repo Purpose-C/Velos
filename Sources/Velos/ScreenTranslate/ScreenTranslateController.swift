@@ -50,7 +50,7 @@ final class ScreenTranslateController {
     func warmUpAllIfNeeded() {
         #if !DEBUG
         let build = ProcessInfo.processInfo.operatingSystemVersionString
-        let key = "ocrFullWarmUpBuild"
+        let key = "ocrLanguageWarmUpBuild"   // 旧的 ocrFullWarmUpBuild 没把语言传给识别服务，等于没预热，换个名字重做一次
         guard UserDefaults.standard.string(forKey: key) != build else { return }
         Task(priority: .background) { @MainActor in
             try? await Task.sleep(for: .seconds(20))   // 不和启动抢资源

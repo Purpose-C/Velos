@@ -111,12 +111,7 @@ enum ScreenshotOutput {
         let date = capture.date
         Task.detached(priority: .userInitiated) {
             let result = encodeAndSave(image, scale: scale, fileName: fileName, options: options)
-            // 最近截图：存原生分辨率的无损 PNG（已经编码过就直接用）
-            if options.recordsHistory, let png = result.nativePNG ?? ImageEncoder.encode(image, format: .png, quality: 1, scale: scale) {
-                // 先记下存成了哪个文件，再挂上绳（挂上时绳子就知道它存过了）
-                if let url = result.fileURL { ScreenshotHistory.noteSaved(url, image: image) }
-                ScreenshotHistory.write(png: png, image: image, scale: scale, date: date)
-            }
+            // 先放进剪贴板：截完马上就能粘贴，不用等写历史
             await MainActor.run {
                 if let png = result.png {
                     ClipboardWriter.write(png: png, to: options.pasteboard, onFirstRead: onPaste)
@@ -130,10 +125,14 @@ enum ScreenshotOutput {
                     capture.fileURL = url
                     Log.capture.notice("已保存：\(url.lastPathComponent, privacy: .public)")
                 }
-                if let error = result.error {
-                    showError(error)
-                }
             }
+            // 最近截图：存原生分辨率的无损 PNG（已经编码过就直接用）
+            if options.recordsHistory, let png = result.nativePNG ?? ImageEncoder.encode(image, format: .png, quality: 1, scale: scale) {
+                // 先记下存成了哪个文件，再挂上绳（挂上时绳子就知道它存过了）
+                if let url = result.fileURL { ScreenshotHistory.noteSaved(url, image: image) }
+                ScreenshotHistory.write(png: png, image: image, scale: scale, date: date)
+            }
+            if let error = result.error { await MainActor.run { showError(error) } }
         }
     }
 
@@ -164,6 +163,8 @@ enum ScreenshotOutput {
             }
         }
     }
+
+    nonisolated private static let saveLock = NSLock()
 
     private struct EncodeResult {
         /// 放进剪贴板的 PNG（可能是 1x 的）
@@ -203,9 +204,12 @@ enum ScreenshotOutput {
             if isNative, options.format == .png { result.nativePNG = data }
             do {
                 try FileManager.default.createDirectory(at: options.directory, withIntermediateDirectories: true)
-                let url = SaveLocation.uniqueURL(in: options.directory, fileName: fileName)
-                try data.write(to: url, options: .atomic)
-                result.fileURL = url
+                // 几张同时存时文件名一样（同一秒）：找空名字和写文件要一口气做完，不然会互相覆盖
+                result.fileURL = try saveLock.withLock {
+                    let url = SaveLocation.uniqueURL(in: options.directory, fileName: fileName)
+                    try data.write(to: url, options: .atomic)
+                    return url
+                }
             } catch {
                 result.error = "无法保存到「\(options.directory.path)」：\(error.localizedDescription)"
             }
