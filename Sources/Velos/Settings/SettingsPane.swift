@@ -15,8 +15,6 @@ extension Color {
     static let accent = Color(nsColor: Palette.accent)
     /// 深一点的杏色：选中的图标和文字
     static let accentInk = Color(nsColor: Palette.accentInk)
-    /// 写在杏色玻璃上的字
-    static let amberInk = Color(nsColor: Palette.amberInk)
     /// 珊瑚红：有问题的状态
     static let hot = Color(nsColor: Palette.hot)
     /// 文字和图标
@@ -276,10 +274,10 @@ struct CapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .medium, design: .rounded))
-            .foregroundStyle(prominent ? Color.amberInk : Color.ink)
+            .foregroundStyle(prominent ? Color.white : Color.ink)
             .padding(.horizontal, 12)
             .frame(height: 24)
-            .glassButton(prominent ? Palette.accent.glassy : Palette.glass, isPressed: configuration.isPressed, isEnabled: isEnabled)
+            .glassButton(prominent ? Palette.accent : Palette.glass, isPressed: configuration.isPressed, isEnabled: isEnabled)
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
     }

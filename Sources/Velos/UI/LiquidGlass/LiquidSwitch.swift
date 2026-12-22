@@ -43,7 +43,7 @@ final class LiquidSwitch: PanelControl {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         GlassTrack.draw(track.bounds, tint: nil, in: context)
         context.setAlpha(progress)
-        GlassTrack.draw(track.bounds, tint: Palette.accent, in: context)
+        GlassTrack.draw(track.bounds, tint: Palette.accent.glassy, in: context)
     }
 
     func set(_ on: Bool, animated: Bool) {
@@ -99,6 +99,6 @@ enum GlassTrack {
     static let gray = NSColor(white: 0.42, alpha: 1)
 
     static func draw(_ rect: CGRect, tint: NSColor?, in context: CGContext) {
-        GlassImage.drawPill(around: rect, color: tint?.glassy ?? gray, frost: tint == nil ? 0.26 : 0.86, in: context)
+        GlassImage.drawPill(around: rect, color: tint ?? gray, frost: tint == nil ? 0.26 : 0.86, in: context)
     }
 }

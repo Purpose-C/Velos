@@ -15,13 +15,13 @@ final class RecordingOptionsBar: NSView {
     private let microphoneButton = ToolbarButton(symbol: "mic.fill", help: "录制麦克风")
     private let cursorButton = ToolbarButton(symbol: "cursorarrow", help: "录制鼠标指针")
     private let frameRate = SegmentedPill(titles: ["30", "60"], help: "帧率（帧 / 秒）")
-    private let startButton: PillButton
+    private let startButton = PillButton(title: "开始录制", symbol: "record.circle", color: Palette.hot,
+                                         help: "开始录制（Enter）")
     private var deviceMenu: GlassMenu?
 
     init(blending: NSVisualEffectView.BlendingMode = .behindWindow) {
         self.blending = blending
         panel = GlassPanel(blending: blending)
-        startButton = PillButton(title: "开始录制", symbol: "record.circle", color: Palette.hot, help: "开始录制（Enter）", blending: blending)
         super.init(frame: .zero)
         addSubview(panel)
 

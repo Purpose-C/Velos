@@ -142,7 +142,7 @@ final class GlassBead: NSView {
     /// 玻璃里有多少白：越少越透
     static let frost: CGFloat = 0.42
     /// 开关、拉条的圆钮：几乎是纯白，按住时才变透明
-    static let knobFrost: CGFloat = 0.86
+    static let knobFrost: CGFloat = 0.94
     /// 输入框、分段选择的轨道、小标签的底：灰色的玻璃，有多浓
     static let wellFrost: CGFloat = 0.12
 
@@ -189,7 +189,10 @@ extension LiquidGlassUniforms {
     init(selection glass: CGRect, in canvas: CGRect, scale: CGFloat, press: CGFloat, color: NSColor = .white, frost: CGFloat, cornerRadius: CGFloat? = nil) {
         let unit = min(glass.height, GlassPanel.barHeight) / 120, strength = Float(press), optics: Float = 0.9
         func mix(_ rest: Float, _ moving: Float) -> Float { rest + (moving - rest) * strength }
-        paint(color, frost: frost * (1 - press))
+        mode = 2
+        self.color = color.glassVector
+        self.frost = Float(frost) * (1 - strength)
+        gather = self.color.w < 1 ? 1 : 0   // 透光的颜色（glassy）
         size = SIMD2(Float((canvas.width * scale).rounded()), Float((canvas.height * scale).rounded()))
         center = SIMD2(Float((glass.midX - canvas.minX) / unit), Float((canvas.maxY - glass.midY) / unit))
         half = SIMD2(Float(glass.width / 2 / unit), Float(glass.height / 2 / unit))
@@ -213,17 +216,13 @@ extension LiquidGlassUniforms {
         shadowOffset = mix(7, 22 * optics)
     }
 
-    /// 玻璃的颜色和浓淡。白的、灰的各处一样；有颜色的越靠边越浓
-    mutating func paint(_ color: NSColor, frost: CGFloat) {
-        self.color = color.glassVector
-        self.frost = Float(frost)
-        gather = color.isTinted ? 1 : 0
-    }
-
     /// 一圈玻璃管，外沿是 side × side 的圆角方形
     init(frame thickness: CGFloat, side: CGFloat, radius: CGFloat, scale: CGFloat, color: NSColor, frost: CGFloat) {
         let unit = thickness / 120
-        paint(color, frost: frost)
+        mode = 2
+        self.color = color.glassVector
+        self.frost = Float(frost)
+        gather = 1
         size = SIMD2(repeating: Float((side * scale).rounded()))
         center = SIMD2(repeating: Float(side / 2 / unit))
         half = center
@@ -242,10 +241,7 @@ extension LiquidGlassUniforms {
 }
 
 extension NSColor {
-    /// 不是白、灰、黑
-    var isTinted: Bool { let c = glassVector; return c.x != c.y || c.y != c.z }
-
-    /// 做成玻璃的颜色：提亮、变淡，透光；边上变浓由着色器管（gather）
+    /// 染色的透光玻璃（开着的开关、指针）：提亮、变淡，边上变浓由着色器管（gather）
     var glassy: NSColor {
         let c = glassVector, top = max(c.x, c.y, c.z, 0.01)
         func lift(_ part: Float) -> CGFloat { CGFloat(part / top) * 0.74 + 0.26 }

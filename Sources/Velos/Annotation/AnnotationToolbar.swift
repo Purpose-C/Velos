@@ -24,7 +24,7 @@ final class AnnotationToolbar: NSView {
     private let colorSelection = SlidingSelection(style: .init(swell: CGSize(width: 0.2, height: 0.2)))
     private var selectionPlaced = false
     private var actionButtons: [Action: ToolbarButton] = [:]
-    private let doneButton: PillButton
+    private let doneButton = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "完成（Enter）")
     private var colorButtons: [SwatchButton] = []
     private let sizeSlider = SizeSlider()
     private let fillButton = ToolbarButton(symbol: "rectangle.fill", help: "实心")
@@ -55,7 +55,6 @@ final class AnnotationToolbar: NSView {
     init(blending: NSVisualEffectView.BlendingMode? = .withinWindow, showsLongCapture: Bool = false) {
         mainBar = GlassPanel(blending: blending)
         propertyBar = GlassPanel(blending: blending)
-        doneButton = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "完成（Enter）", blending: blending)
         popoverBlending = blending ?? .withinWindow
         self.showsLongCapture = showsLongCapture
         super.init(frame: .zero)

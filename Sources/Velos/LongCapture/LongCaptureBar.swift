@@ -11,11 +11,11 @@ final class LongCaptureBar: ScreenPanel {
 
     private let bar = GlassPanel(blending: .behindWindow)
     private let autoButton = PillButton(title: "自动滚动", symbol: "play.fill", color: Palette.hot,
-                                        help: "自动滚动：匀速、慢慢往下滚（鼠标放在选区里），再点一次停止", blending: .behindWindow)
+                                        help: "自动滚动：匀速、慢慢往下滚（鼠标放在选区里），再点一次停止")
     private let lengthLabel = NSTextField(labelWithString: "")
     private let cancelButton = ToolbarButton(symbol: "xmark", help: "取消长截图（Esc）")
     private let doneButton = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent,
-                                        help: "完成：复制到剪贴板、显示缩略图", blending: .behindWindow)
+                                        help: "完成：复制到剪贴板、显示缩略图")
     private static let inset: CGFloat = 40   // 给投影留出空间
 
     init() {
@@ -43,6 +43,7 @@ final class LongCaptureBar: ScreenPanel {
     func setAutoScrolling(_ on: Bool) {
         autoButton.title = on ? "停止" : "自动滚动"
         autoButton.symbol = on ? "stop.fill" : "play.fill"
+        autoButton.color = on ? Palette.hot.blended(withFraction: 0.25, of: .black) ?? Palette.hot : Palette.hot
         autoButton.toolTip = on ? "停止自动滚动" : "自动滚动：匀速、慢慢往下滚（鼠标放在选区里），再点一次停止"
         relayout()
     }

@@ -160,20 +160,6 @@ import Testing
         #expect(button.accessibilityChildren()?.first as? ToolbarButton === arrow)
     }
 
-    @Test func 彩色玻璃上的字看得清() {
-        func light(_ c: SIMD4<Float>) -> Float {
-            func linear(_ v: Float) -> Float { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-            return 0.2126 * linear(c.x) + 0.7152 * linear(c.y) + 0.0722 * linear(c.z)
-        }
-        for (color, ink) in [(Palette.accent, Palette.amberInk), (Palette.hot, Palette.hotInk)] {
-            for behind in [Float(1), 0.7, 0.5] {   // 白的、灰的画面，深色画面上还有一层白玻璃垫着
-                let glass = color.glassy.glassVector
-                let contrast = (light(glass * glass.w + SIMD4(repeating: behind * (1 - glass.w))) + 0.05) / (light(ink.glassVector) + 0.05)
-                #expect(contrast >= 4.5, "\(color) \(behind) \(contrast)")
-            }
-        }
-    }
-
     @Test func 边框里面一点颜色都没有() throws {
         guard LiquidGlassRenderer.shared != nil else { return }   // 没有 Metal 的机器
         for (scale, radius) in [(CGFloat(1), CGFloat(4)), (2, 4), (2, 24), (2, 0)] {

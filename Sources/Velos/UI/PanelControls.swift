@@ -163,7 +163,7 @@ final class ToolbarButton: PanelControl {
     }
 }
 
-/// 带颜色的胶囊按钮（图标 + 字）：「完成」杏色、「开始录制」「停止」珊瑚红。自己就是一块染了色的玻璃，字是深的同色
+/// 带颜色的胶囊按钮（图标 + 白字）：「完成」杏色、「开始录制」「停止」珊瑚红。自己就是一块玻璃
 final class PillButton: PanelControl {
     var title: String { didSet { label.needsDisplay = true } }
     var symbol: String { didSet { label.needsDisplay = true } }
@@ -172,11 +172,11 @@ final class PillButton: PanelControl {
     /// 图标和字单独一层，盖在玻璃上面
     private let label = OverlayDrawing()
 
-    init(title: String, symbol: String, color: NSColor, help: String, blending: NSVisualEffectView.BlendingMode? = .withinWindow) {
+    init(title: String, symbol: String, color: NSColor, help: String) {
         self.title = title
         self.symbol = symbol
         self.color = color
-        plate = GlassPlate(color: color.glassy, blending: blending)
+        plate = GlassPlate(color: color, blending: .withinWindow)
         super.init(frame: .zero)
         toolTip = help
         plate.isButton = true
@@ -187,20 +187,13 @@ final class PillButton: PanelControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// 图标的颜色；不设就和字一样
-    var symbolColor: NSColor? { didSet { label.needsDisplay = true } }
-    private var ink: NSColor {
-        let ink = color == Palette.accent ? Palette.amberInk : color == Palette.hot ? Palette.hotInk : Palette.ink
-        return ink.withAlphaComponent(isEnabled ? 1 : 0.4)
-    }
-
     /// 按内容计算的合适宽度
     var fittingWidth: CGFloat { ceil(attributedTitle.size().width) + 54 }
 
     private var attributedTitle: NSAttributedString {
         NSAttributedString(string: title, attributes: [
             .font: roundedFont(ofSize: 13, weight: .semibold),
-            .foregroundColor: ink,
+            .foregroundColor: NSColor.white.withAlphaComponent(isEnabled ? 1 : 0.5),
         ])
     }
 
@@ -212,7 +205,7 @@ final class PillButton: PanelControl {
 
     /// 悬停、按下时鼓起来、亮起来（GlassPlate 管），不能点时变淡
     override func updateAppearance() {
-        plate.color = color.glassy.withAlphaComponent(isEnabled ? color.glassy.alphaComponent : 0.4)
+        plate.color = isEnabled ? color : color.withAlphaComponent(0.4)
         plate.isButton = isEnabled
         plate.isPressed = isPressed
         label.needsDisplay = true
@@ -223,7 +216,7 @@ final class PillButton: PanelControl {
     private func drawLabel() {
         let text = attributedTitle
         let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .bold)
-            .applying(.init(paletteColors: [symbolColor ?? ink]))
+            .applying(.init(paletteColors: [.white.withAlphaComponent(isEnabled ? 1 : 0.5)]))
         let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
         let textSize = text.size(), iconSize = icon?.size ?? .zero
         let x = (bounds.width - iconSize.width - 6 - textSize.width) / 2

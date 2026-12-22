@@ -25,7 +25,7 @@ final class RecordingControlBar: ScreenPanel {
     init(manager: RecordingManager) {
         self.manager = manager
         stopButton = PillButton(title: "停止", symbol: "stop.fill", color: Palette.hot,
-                                help: "停止录制（\(CaptureCoordinator.shared.recordingHotkey.displayString)）", blending: .behindWindow)
+                                help: "停止录制（\(CaptureCoordinator.shared.recordingHotkey.displayString)）")
         super.init()
         let root = DragArea()
         contentView = root

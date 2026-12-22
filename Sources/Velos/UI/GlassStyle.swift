@@ -3,7 +3,7 @@ import AppKit
 // 截图工具栏、录屏条、下拉菜单、缩略图共用的样子：浅色的液态玻璃（着色器见 LiquidGlass 文件夹），不跟着系统变深。
 // - 一组按钮一块胶囊形的玻璃，组和组之间空开，不画分隔线
 // - 图标和文字是深灰色；选中的是一小块透明的玻璃（GlassBead）+ 深杏色图标，两头的圆弧和玻璃条的同心，换选中项时变成透镜滑过去，不回弹
-// - 只有「完成」（杏色）、「开始录制」「停止」（珊瑚红）带颜色：同样的玻璃，染了色，中间淡、边上浓，字用深的同色
+// - 只有「完成」（杏色）、「开始录制」「停止」（珊瑚红）带颜色
 
 // MARK: - 配色
 
@@ -13,12 +13,8 @@ enum Palette {
     static let accent = NSColor(srgbRed: 0.96, green: 0.58, blue: 0.36, alpha: 1)
     /// 深一点的杏色：浅色玻璃上选中的图标和文字
     static let accentInk = NSColor(srgbRed: 0.68, green: 0.27, blue: 0.06, alpha: 1)
-    /// 写在杏色玻璃上的字：再深一点才看得清
-    static let amberInk = NSColor(srgbRed: 0.42, green: 0.15, blue: 0.03, alpha: 1)
     /// 珊瑚红：「开始录制」「停止」、录屏的选区
     static let hot = NSColor(srgbRed: 0.93, green: 0.37, blue: 0.30, alpha: 1)
-    /// 写在珊瑚红玻璃上的字
-    static let hotInk = NSColor(srgbRed: 0.44, green: 0.05, blue: 0.04, alpha: 1)
 
     /// 玻璃自己的白：后面是深色画面时，深灰的图标和文字也看得清
     static let glass = NSColor(white: 1, alpha: 0.5)
@@ -50,10 +46,10 @@ extension NSAppearance {
 // MARK: - 玻璃
 
 /// 一块玻璃。只是底，不接收鼠标，控件盖在它上面。三种画法，同一套光和影（见 LiquidGlassShader）：
+/// - 带颜色的（「完成」「停止」、设置里的按钮）：自己的颜色
 /// - 后面的画面是 Velos 自己的（截图界面、缩略图）：边缘把画面弯进来
 /// - 浮在别的 App 上面：拿不到后面的画面，弯折交给系统玻璃，光和影叠在上面
-/// - 设置、翻译、编辑窗口里的卡片、按钮和工具栏：后面是平的，没什么可弯，只画颜色、光和影
-/// 颜色可以是白的，也可以染色（「完成」「停止」、主按钮）
+/// - 设置、翻译、编辑窗口里的卡片、按钮和工具栏：后面是平的，没什么可弯，只有白色、光和影
 final class GlassPlate: NSView {
     private let metal = LiquidGlassRenderer.makeLayer()
     /// 玻璃和按下的光都在这一层里，鼓起来时一起放大
@@ -138,12 +134,13 @@ final class GlassPlate: NSView {
         return nil
     }
 
+    private var isTinted: Bool { color.alphaComponent == 1 }
+
     override func layout() {
         super.layout()
         guard bounds.width > 1, bounds.height > 1, let window, !isHiddenOrHasHiddenAncestor else { return }
-        let backdrop = backdrop
-        let onSystemGlass = blending != nil && backdrop == nil
-        layoutSystemGlass(needed: LiquidGlassRenderer.shared == nil || onSystemGlass)
+        let backdrop = isTinted ? nil : backdrop
+        layoutSystemGlass(needed: LiquidGlassRenderer.shared == nil || (!isTinted && blending != nil && backdrop == nil))
         guard let renderer = LiquidGlassRenderer.shared else { return }
         let scale = window.backingScaleFactor
         let place = backdrop.map { convert(bounds, to: $0) } ?? bounds
@@ -159,10 +156,8 @@ final class GlassPlate: NSView {
 
         var u = LiquidGlassUniforms()
         let space = backdrop?.glassColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        // 有系统玻璃垫着时，白色已经画在那一层了，这里只染色
-        let color = onSystemGlass && !color.isTinted ? color.withAlphaComponent(0) : color
-        u.paint(color, frost: color.alphaComponent)
-        if u.gather > 0 { u.caustic = 0.3; u.topReflection = 0.12; u.inner = 0.05 }   // 灰的影子会把颜色弄脏
+        u.color = color.glassVector
+        u.surface = SIMD4(0.93, 0.93, 0.93, 1)   // 浅灰：带颜色的玻璃边缘淡进它
         u.size = SIMD2(Float(pixels.width), Float(pixels.height))
         u.center = SIMD2(Float((side + bounds.width / 2) / unit), Float((above + bounds.height / 2) / unit))
         u.half = SIMD2(Float(bounds.width / 2 / unit), Float(bounds.height / 2 / unit))
@@ -173,20 +168,28 @@ final class GlassPlate: NSView {
             u.band = 50.4 * 0.35
         }
         u.fieldRadius = min(max(u.radius, u.band), Float((min(bounds.width, bounds.height) / 2 - 0.5) / unit))
+        u.blurShift = Float(log2(max(unit * scale / 2.27, 1e-3)))
 
         var back: MTLTexture?
         if let backdrop {
             u.mode = 1
             u.refract = 44
+            u.dispersion = 0.12
+            u.blurCenter = 0.35
+            u.blurEdge = 2.2
             // 磨砂：后面是密密麻麻的字时图标也认得清；边缘少糊一点，看得出弯折
             u.blur = Float(4 / unit)
             u.blurRim = 0.3
+            u.frost = Float(color.alphaComponent)
             let source = convert(canvas, to: backdrop)
             back = renderer.texture(size: pixels, space: space) { context in
                 context.scaleBy(x: scale, y: scale)
                 context.translateBy(x: -source.minX, y: -source.minY)
                 backdrop.drawGlassBackdrop(source, in: context)
             }
+        } else if !isTinted {
+            u.mode = 2
+            if blending == nil { u.frost = Float(color.alphaComponent) }   // 没有系统玻璃垫着，白色自己画
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -291,7 +294,7 @@ final class GlassPlate: NSView {
         }
         guard let system else { return }
         let radius = cornerRadius ?? bounds.height / 2
-        system.base.layer?.backgroundColor = (color.isTinted && LiquidGlassRenderer.shared != nil ? Palette.glass : color).cgColor
+        system.base.layer?.backgroundColor = color.cgColor
         system.base.layer?.cornerRadius = radius
         system.base.frame = bounds
         system.glass.frame = bounds

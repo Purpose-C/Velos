@@ -370,15 +370,15 @@ private struct Card<Content: View>: View {
     }
 }
 
-/// 小图标按钮：一小块玻璃，和旁边的胶囊按钮同一种；active 时染成杏色
+/// 小图标按钮：一小块玻璃，和旁边的胶囊按钮同一种；active 时图标是杏色（和工具栏里选中的一样）
 struct IconButtonStyle: ButtonStyle {
     var active = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(active ? Color.amberInk : Color.ink)
-            .glassButton(active ? Palette.accent.glassy : Palette.glass, isPressed: configuration.isPressed, isEnabled: isEnabled)
+            .foregroundStyle(active ? Color.accentInk : Color.ink)
+            .glassButton(Palette.glass, isPressed: configuration.isPressed, isEnabled: isEnabled)
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
     }
