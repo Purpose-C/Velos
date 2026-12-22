@@ -2,16 +2,12 @@ import AppKit
 import Metal
 
 /// 标出选中项的滑块（工具栏、分段选择、开关共用，动作和数值来自 Liquid Glass UI 的 glass-lens.tsx）：
-/// 停着时是一块平的；换选中项时鼓成一块透明的玻璃滑过去，经过的图标、文字被它放大弯折，到了再变平。
+/// 停着时是一块平的胶囊，和玻璃条两头的圆弧同心；换选中项时鼓成一块透明的玻璃滑过去，经过的图标、文字被它放大弯折，到了再变平。
 /// 弹簧用临界阻尼：不回弹。从无到有、从有到无时淡入淡出
 final class SlidingSelection: NSView {
-    static let cornerRadius: CGFloat = 9
-
     struct Style {
         var fill = Palette.selection
         var edge: NSColor? = Palette.selectionEdge
-        /// nil 表示胶囊形
-        var cornerRadius: CGFloat? = SlidingSelection.cornerRadius
         /// 鼓起来时比平时宽、高多少
         var swell = CGSize(width: 0.12, height: 0.35)
         /// 滑块盖在东西上面（开关），而不是垫在图标下面（工具栏）
@@ -19,22 +15,13 @@ final class SlidingSelection: NSView {
     }
 
     private let style: Style
-    /// 被玻璃放大弯折的东西：图标、文字、开关的轨道。和滑块在同一个父视图里
+    /// 被玻璃放大弯折的东西：图标、文字、开关的轨道。和滑块在同一个父视图里，父视图的坐标从下往上
     var contents: () -> [NSView] = { [] }
     private let block = CALayer()
     private let lens = LensLayerView()
     private var link: CADisplayLink?
     private var lastTime: CFTimeInterval = 0
 
-    /// 临界阻尼弹簧
-    private struct Spring {
-        var x: CGFloat = 0, v: CGFloat = 0
-        mutating func step(to target: CGFloat, omega: CGFloat, dt: CGFloat) {
-            let d = x - target, b = v + omega * d, e = exp(-omega * dt)
-            x = target + (d + b * dt) * e
-            v = (v - omega * b * dt) * e
-        }
-    }
     private var x = Spring(), y = Spring(), press = Spring()
     private var isMoving = false
     private var picture: MTLTexture?
@@ -48,7 +35,6 @@ final class SlidingSelection: NSView {
         block.backgroundColor = style.fill.cgColor
         block.borderColor = style.edge?.cgColor
         block.borderWidth = style.edge == nil ? 0 : 1
-        block.cornerCurve = .continuous
         block.actions = ["position": NSNull(), "bounds": NSNull(), "opacity": NSNull(), "cornerRadius": NSNull()]
         layer?.addSublayer(block)
         alphaValue = 0
@@ -112,7 +98,7 @@ final class SlidingSelection: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         block.frame = rect
-        block.cornerRadius = min(style.cornerRadius ?? .greatestFiniteMagnitude, min(rect.width, rect.height) / 2)
+        block.cornerRadius = min(rect.width, rect.height) / 2
         CATransaction.commit()
     }
 
@@ -165,8 +151,7 @@ final class SlidingSelection: NSView {
         block.opacity = Float(1 - p)
 
         let scale = window.backingScaleFactor, unit = glass.height / 120
-        let radius = min(style.cornerRadius.map { $0 * (1 + style.swell.height * p) } ?? .greatestFiniteMagnitude,
-                         glass.width / 2 - 0.5, glass.height / 2 - 0.5)
+        let radius = min(glass.width, glass.height) / 2 - 0.5
         var u = LiquidGlassUniforms()
         u.mode = 3
         u.size = SIMD2(Float(pictureArea.width * scale), Float(pictureArea.height * scale))
@@ -176,11 +161,7 @@ final class SlidingSelection: NSView {
         u.radius = Float(radius / unit)
         let strength = Float(p), optics: Float = 0.9
         u.bevel = 33.6 + (62 * optics - 33.6) * strength
-        if style.cornerRadius != nil {
-            u.band = u.bevel * 0.35
-            u.bevel = min(u.bevel, u.radius * 1.2)
-        }
-        u.fieldRadius = min(max(u.radius, u.band), Float((min(glass.width, glass.height) / 2 - 0.5) / unit))
+        u.fieldRadius = u.radius
         u.refract = (6 + 31 * strength) * optics * (0.06 + 0.94 * strength)
         u.magnify = 0.12 * strength
         u.dispersion = 0.12 * strength
@@ -202,7 +183,7 @@ final class SlidingSelection: NSView {
             let mask = view.layer?.mask as? CAShapeLayer ?? CAShapeLayer()
             let path = CGMutablePath()
             path.addRect(view.bounds.insetBy(dx: -20, dy: -20))
-            let hole = glass.offsetBy(dx: -view.frame.minX, dy: -view.frame.minY)
+            let hole = view.convert(glass, from: superview)
             path.addPath(CGPath(roundedRect: hole, cornerWidth: radius, cornerHeight: radius, transform: nil))
             mask.fillRule = .evenOdd
             mask.path = path
@@ -219,6 +200,16 @@ final class SlidingSelection: NSView {
         for _ in 0..<Int(seconds * 120) { advance(1.0 / 120) }
     }
     #endif
+}
+
+/// 临界阻尼弹簧：到位的时候正好停住，不回弹
+struct Spring {
+    var x: CGFloat = 0, v: CGFloat = 0
+    mutating func step(to target: CGFloat, omega: CGFloat, dt: CGFloat) {
+        let d = x - target, b = v + omega * d, e = exp(-omega * dt)
+        x = target + (d + b * dt) * e
+        v = (v - omega * b * dt) * e
+    }
 }
 
 /// 盖在图标上面、只画那块玻璃的一层
@@ -249,7 +240,7 @@ final class LiquidSwitch: PanelControl {
     static let size = CGSize(width: 44, height: 22)
     private static let knob = CGSize(width: 26, height: 18)
     private let track = OverlayDrawing()
-    private let knob = SlidingSelection(style: .init(fill: .white, edge: NSColor(white: 0, alpha: 0.08), cornerRadius: nil,
+    private let knob = SlidingSelection(style: .init(fill: .white, edge: NSColor(white: 0, alpha: 0.08),
                                                      swell: CGSize(width: 0.55, height: 0.55), isOnTop: true))
     private(set) var isOn = false
 

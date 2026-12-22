@@ -55,7 +55,7 @@ extension Annotation {
         case .pen(let points):
             return onStroke(AnnotationRenderer.smoothPath(points), width: lineWidth)
         case .highlighter(let points):
-            return onStroke(AnnotationRenderer.smoothPath(points), width: highlighterWidth, cap: .square)
+            return onStroke(AnnotationRenderer.smoothPath(points), width: highlighterWidth)
         case .text:
             return bounds.contains(point)
         case .counter(_, let center):

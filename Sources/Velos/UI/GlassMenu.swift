@@ -1,74 +1,45 @@
 import AppKit
 
-/// 玻璃样子的下拉菜单（代替系统菜单，外观与工具栏一致）。
-/// 显示在所在视图里；点菜单外任何地方、或按 Esc 都会关闭。
-final class GlassMenu: NSView {
+/// 玻璃样子的下拉菜单（代替系统菜单，外观与工具栏一致）：选中的一行和工具栏里选中的按钮一样，是一块白的胶囊
+final class GlassMenu: GlassPopover {
     struct Item {
         let id: String
         let title: String
+        var image: NSImage?
         let isSelected: Bool
     }
 
-    private let panel: GlassPanel
-    private let catcher = DismissCatcher()
-    private var onSelect: ((String) -> Void)?
-    private static let rowHeight: CGFloat = 30
-    private static let inset: CGFloat = 6
+    private static let rowHeight = GlassPanel.controlHeight
+    private static let inset = GlassPanel.padding
 
-    /// - Parameters:
-    ///   - anchor: 触发按钮在 superview 中的位置；菜单默认出现在它上方（下方放不下时出现在下方）
-    @discardableResult
-    static func show(items: [Item], in superview: NSView, anchor: CGRect,
-                     blending: NSVisualEffectView.BlendingMode, onSelect: @escaping (String) -> Void) -> GlassMenu {
-        let menu = GlassMenu(items: items, blending: blending)
-        menu.onSelect = onSelect
-        menu.catcher.frame = superview.bounds
-        menu.catcher.onDismiss = { [weak menu] in menu?.close() }
-        superview.addSubview(menu.catcher)
-        superview.addSubview(menu)
-        let size = menu.frame.size
-        var origin = CGPoint(x: anchor.midX - size.width / 2, y: anchor.maxY + 8)
-        if origin.y + size.height > superview.bounds.maxY - 4 { origin.y = anchor.minY - 8 - size.height }
-        origin.x = min(max(origin.x, 4), superview.bounds.maxX - size.width - 4)
-        menu.setFrameOrigin(CGPoint(x: origin.x.rounded(), y: origin.y.rounded()))
-        return menu
-    }
-
-    private init(items: [Item], blending: NSVisualEffectView.BlendingMode) {
-        panel = GlassPanel(cornerRadius: 15, blending: blending)
-        super.init(frame: .zero)
-        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        let textWidth = items.map { NSAttributedString(string: $0.title, attributes: [.font: font]).size().width }.max() ?? 100
-        let width = max(200, ceil(textWidth) + 52)
-        let height = CGFloat(items.count) * Self.rowHeight + Self.inset * 2
-        frame = CGRect(x: 0, y: 0, width: width, height: height)
-        panel.frame = bounds
-        addSubview(panel)
-        for (index, item) in items.enumerated() {
-            let row = GlassMenuRow(item: item)
-            row.frame = CGRect(x: Self.inset, y: height - Self.inset - CGFloat(index + 1) * Self.rowHeight,
+    init(items: [Item], blending: NSVisualEffectView.BlendingMode, onSelect: @escaping (String) -> Void) {
+        let rows = items.map(GlassMenuRow.init)
+        let width = max(112, rows.map(\.fittingWidth).max() ?? 0) + Self.inset * 2
+        let step = Self.rowHeight + GlassPanel.spacing
+        let height = CGFloat(rows.count) * step - GlassPanel.spacing + Self.inset * 2
+        super.init(size: CGSize(width: width, height: height), cornerRadius: GlassPanel.barHeight / 2, blending: blending)
+        for (index, row) in rows.enumerated() {
+            row.frame = CGRect(x: Self.inset, y: height - Self.inset - Self.rowHeight - CGFloat(index) * step,
                                width: width - Self.inset * 2, height: Self.rowHeight)
             row.action = { [weak self] in
-                self?.onSelect?(item.id)
+                onSelect(items[index].id)
                 self?.close()
             }
-            panel.addSubview(row)
+            content.addSubview(row)
         }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func close() {
-        catcher.removeFromSuperview()
-        removeFromSuperview()
-    }
-
-    var isOpen: Bool { superview != nil }
+    #if DEBUG
+    func debugChoose(_ index: Int) { content.subviews.compactMap { $0 as? GlassMenuRow }[index].action?() }
+    #endif
 }
 
-/// 菜单的一行：左侧勾选（杏色），右侧名称；悬停时圆角高亮
+/// 菜单的一行：图标（可以没有）和名称
 private final class GlassMenuRow: PanelControl {
     private let item: GlassMenu.Item
+    private static let margin: CGFloat = 14
 
     init(item: GlassMenu.Item) {
         self.item = item
@@ -77,37 +48,47 @@ private final class GlassMenuRow: PanelControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    private var color: NSColor { item.isSelected ? Palette.accentInk : Palette.ink }
+    private var text: NSAttributedString {
+        NSAttributedString(string: item.title, attributes: [.font: roundedFont(ofSize: 13, weight: item.isSelected ? .semibold : .medium),
+                                                            .foregroundColor: color])
+    }
+    private var textX: CGFloat { Self.margin + (item.image == nil ? 0 : 18 + 8) }
+    var fittingWidth: CGFloat { textX + ceil(text.size().width) + Self.margin }
+
     override func updateAppearance() { needsDisplay = true }
 
     override func accessibilityLabel() -> String? { item.title }
     override func isAccessibilitySelected() -> Bool { item.isSelected }
 
     override func draw(_ dirtyRect: NSRect) {
-        if isHovered {
-            (isPressed ? Palette.pressed : Palette.hover).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        let fill = isPressed ? Palette.pressed : item.isSelected ? Palette.selection : isHovered ? Palette.hover : nil
+        if let fill {
+            fill.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
         }
         if item.isSelected {
-            let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .bold)
-                .applying(.init(paletteColors: [Palette.accentInk]))
-            if let check = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
-                check.draw(in: CGRect(x: 10, y: (bounds.height - check.size.height) / 2,
-                                      width: check.size.width, height: check.size.height))
-            }
+            Palette.selectionEdge.setStroke()
+            let edge = bounds.insetBy(dx: 0.5, dy: 0.5)
+            NSBezierPath(roundedRect: edge, xRadius: edge.height / 2, yRadius: edge.height / 2).stroke()
         }
-        let text = NSAttributedString(string: item.title, attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: item.isSelected ? .semibold : .medium),
-            .foregroundColor: Palette.ink,
-        ])
-        let size = text.size()
-        text.draw(at: CGPoint(x: 32, y: (bounds.height - size.height) / 2))
+        if let image = item.image?.tinted(color) {
+            let size = image.size
+            image.draw(in: CGRect(x: Self.margin + ((18 - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded(),
+                                  width: size.width, height: size.height))
+        }
+        text.draw(at: CGPoint(x: textX, y: ((bounds.height - text.size().height) / 2).rounded()))
     }
 }
 
-/// 菜单打开时铺在下面的透明层：点到它就关闭菜单（这次点击不会传给下面）
-final class DismissCatcher: NSView {
-    var onDismiss: (() -> Void)?
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { onDismiss?() }
-    override func rightMouseDown(with event: NSEvent) { onDismiss?() }
+private extension NSImage {
+    /// 模板图染成指定的颜色
+    func tinted(_ color: NSColor) -> NSImage {
+        NSImage(size: size, flipped: false) { rect in
+            self.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceIn)
+            return true
+        }
+    }
 }

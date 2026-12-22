@@ -79,19 +79,33 @@ class PanelControl: NSView {
     }
 }
 
-/// 图标按钮：悬停时有淡淡的白底；选中时是暗底、图标变成杏色
+/// 图标按钮：悬停时有一块淡淡的胶囊；选中时胶囊是白的、图标变成杏色
 final class ToolbarButton: PanelControl {
     var isSelected = false { didSet { updateAppearance() } }
-    /// 选中的暗底由自己画。一组只能选一个的（标注工具）由外面那块会滑动的来标（SlidingSelection），关掉这个
+    /// 选中的胶囊由自己画。一组只能选一个的（标注工具）由外面那块会滑动的来标（SlidingSelection），关掉这个
     var drawsSelection = true { didSet { updateAppearance() } }
     private let iconView = NSImageView()
+    /// 图标右边的小箭头：点了会展开菜单
+    private let chevron: NSImageView?
+    static let menuButtonWidth = GlassPanel.buttonWidth + 12
 
-    init(symbol: String, help: String) {
+    init(image: NSImage?, help: String, opensMenu: Bool = false) {
+        chevron = opensMenu ? NSImageView() : nil
         super.init(frame: .zero)
         toolTip = help
         iconView.imageScaling = .scaleNone
+        iconView.image = image
         addSubview(iconView)
-        setSymbol(symbol)
+        if let chevron {
+            chevron.imageScaling = .scaleNone
+            chevron.image = VelosIcons.symbol("chevron.down", size: 8, weight: .bold)
+            addSubview(chevron)
+        }
+        updateAppearance()
+    }
+
+    convenience init(symbol: String, help: String) {
+        self.init(image: VelosIcons.symbol(symbol), help: help)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -105,13 +119,11 @@ final class ToolbarButton: PanelControl {
 
     /// 更换图标（开关类按钮在开 / 关时显示不同图标）
     func setSymbol(_ symbol: String) {
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: toolTip)?.withSymbolConfiguration(config)
-        updateAppearance()
+        setImage(VelosIcons.symbol(symbol))
     }
 
     /// 换成自己画的图标（模板图，颜色和系统图标一样跟着按钮状态变）
-    func setImage(_ image: NSImage) {
+    func setImage(_ image: NSImage?) {
         iconView.image = image
         updateAppearance()
     }
@@ -119,8 +131,11 @@ final class ToolbarButton: PanelControl {
     override func layout() {
         super.layout()
         iconView.frame = bounds
-        layer?.cornerRadius = min(SlidingSelection.cornerRadius, min(bounds.width, bounds.height) / 2)
-        layer?.cornerCurve = .continuous
+        if let chevron {
+            iconView.frame.size.width = bounds.width - 14
+            chevron.frame = CGRect(x: bounds.width - 21, y: 0, width: 10, height: bounds.height)
+        }
+        layer?.cornerRadius = min(bounds.width, bounds.height) / 2
     }
 
     override func updateAppearance() {
@@ -135,6 +150,7 @@ final class ToolbarButton: PanelControl {
         layer?.borderColor = Palette.selectionEdge.cgColor
         layer?.borderWidth = isSelected && drawsSelection ? 1 : 0
         iconView.contentTintColor = !isEnabled ? Palette.disabledInk : isSelected ? Palette.accentInk : Palette.ink
+        chevron?.contentTintColor = iconView.contentTintColor
     }
 }
 
@@ -216,17 +232,14 @@ final class SegmentedPill: PanelControl {
         }
     }
     var onSelect: ((Int) -> Void)?
-    private let selection: SlidingSelection
+    private let selection = SlidingSelection()
     private let fontSize: CGFloat
     /// 文字单独一层，盖在选中块上面
     private let labels = OverlayDrawing()
 
-    init(titles: [String], help: String?, fontSize: CGFloat = 13, isCapsule: Bool = false) {
+    init(titles: [String], help: String?, fontSize: CGFloat = 13) {
         self.titles = titles
         self.fontSize = fontSize
-        var style = SlidingSelection.Style()
-        if isCapsule { style.cornerRadius = nil }
-        selection = SlidingSelection(style: style)
         super.init(frame: .zero)
         toolTip = help
         labels.wantsLayer = true

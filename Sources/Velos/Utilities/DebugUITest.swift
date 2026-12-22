@@ -1153,8 +1153,8 @@ enum DebugUITest {
         check("一下滚太远：不出提示（过程中保持干净），长度不变", session.debugOverlay.message == nil)
 
         // 自动滚动按钮（不真的点：点了会请求「辅助功能」权限、向屏幕发滚动事件）
-        check("控制条上有「自动滚动」，没有方向切换", session.debugBar.debugAutoScrollTitle == "自动滚动"
-              && !session.debugAutoScroll.isActive)
+        check("控制条上只有自动滚动、取消、完成三个按钮", session.debugBar.debugAutoScrollTitle == "自动滚动"
+              && session.debugBar.debugButtonCount == 3 && !session.debugAutoScroll.isActive)
 
         // Esc：长截图期间注册成临时全局快捷键（焦点在被截的 App 里），按下就取消；结束后注销
         let escape = session.debugInstallEscape()
@@ -1164,33 +1164,6 @@ enum DebugUITest {
         check("按 Esc 取消长截图，Esc 随即注销", HotkeyManager.shared.debugTemporaryCount == 0)
         check("取消：长截图界面全部关闭", finished && !session.debugBar.isVisible && !session.debugOverlay.isVisible
               && !session.debugPreview.isVisible)
-
-        // 「编辑」：结束长截图，直接用编辑窗口打开拼好的整张图
-        let editSession = LongCaptureSession(region: region, screen: screen)
-        var editFinished = false
-        editSession.onFinish = { editFinished = true }
-        editSession.debugStartWithoutCapture()
-        for k in 0..<4 { editSession.debugFeed(screenFrame(k * step)) }
-        try? await Task.sleep(for: .milliseconds(400))
-        editSession.debugBar.debugTapEdit()
-        try? await Task.sleep(for: .milliseconds(800))
-        let editor = NSApp.windows.first { $0.title == "编辑截图" && $0.isVisible }
-        check("长截图点「编辑」：长截图界面关闭，打开编辑窗口", editFinished && editor != nil && !editSession.debugBar.isVisible)
-        editor?.close()
-
-        // 「钉图」：结束长截图，把整张长图钉在屏幕上
-        let pinSession = LongCaptureSession(region: region, screen: screen)
-        var pinFinished = false
-        pinSession.onFinish = { pinFinished = true }
-        pinSession.debugStartWithoutCapture()
-        for k in 0..<4 { pinSession.debugFeed(screenFrame(k * step)) }
-        try? await Task.sleep(for: .milliseconds(400))
-        let pinsBefore = PinManager.shared.count
-        pinSession.debugBar.debugTapPin()
-        try? await Task.sleep(for: .milliseconds(800))
-        check("长截图点「钉图」：长截图界面关闭，整张图钉在屏幕上", pinFinished && PinManager.shared.count == pinsBefore + 1
-              && !pinSession.debugBar.isVisible, "钉图 \(pinsBefore) → \(PinManager.shared.count)")
-        NSApp.windows.compactMap { $0 as? PinWindow }.last?.close()
 
         // 长截图钉到屏幕上：宽度按原大小（不超过屏幕的 45%），高度不超过屏幕的 85%，滚轮在窗口里翻看，⌥ + 滚轮缩放
         if let space = CGColorSpace(name: CGColorSpace.sRGB),

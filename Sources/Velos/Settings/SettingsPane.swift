@@ -3,7 +3,7 @@ import SwiftUI
 
 // 设置窗口的样子：和截图工具栏同一套浅色的玻璃（见 GlassStyle.swift）。
 // - 整扇窗是一块浅色玻璃，设置分组是上面半透明的圆角卡片，按钮、开关、分段选择是小块的玻璃
-// - 选中的是暗的圆角块 + 杏色的图标和字，换位置时滑过去，不回弹；开着的开关、主按钮是杏色
+// - 选中的是白的胶囊 + 杏色的图标和字，换位置时变成透镜滑过去，不回弹；开着的开关、主按钮是杏色
 // - 每行左边标题、右边控件，不写说明文字（看不懂就改布局）
 // 注意：只装了命令行工具时没有 SwiftUI 的宏插件，不能用 @State，界面状态一律放在 ObservableObject 里。
 
@@ -43,19 +43,54 @@ private struct CapsulePlate: NSViewRepresentable {
     func updateNSView(_ view: GlassPlate, context: Context) { view.color = color }
 }
 
-/// 标出选中项的圆角块，换位置时滑过去（和工具栏的 SlidingSelection 同一个动作）
-struct SelectionBlock: View {
-    /// 选中块的位置（在这一层里的坐标）
-    let rect: CGRect
-    var cornerRadius = SlidingSelection.cornerRadius
+/// 从上往下一行行、选中一行的列表：选中的那行下面垫着和工具栏一样的滑块（SlidingSelection）
+struct SelectionList<Rows: View>: NSViewRepresentable {
+    let rowHeight: CGFloat
+    let index: Int
+    @ViewBuilder let rows: Rows
 
-    var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Color.selection)
-            .strokeBorder(Color.selectionEdge)
-            .frame(width: rect.width, height: rect.height)
-            .offset(x: rect.minX, y: rect.minY)
-            .animation(Motion.slide, value: rect.origin)   // 只有换了位置才滑，窗口改大小时不跟着动
+    func makeNSView(context: Context) -> SelectionListView<Rows> { SelectionListView(rows: rows, rowHeight: rowHeight, index: index) }
+    func updateNSView(_ view: SelectionListView<Rows>, context: Context) { view.update(rows: rows, index: index) }
+}
+
+final class SelectionListView<Rows: View>: NSView {
+    private let host: NSHostingView<Rows>
+    private let selection = SlidingSelection()
+    private let rowHeight: CGFloat
+    private var index: Int
+
+    init(rows: Rows, rowHeight: CGFloat, index: Int) {
+        host = NSHostingView(rootView: rows)
+        self.rowHeight = rowHeight
+        self.index = index
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        addSubview(selection)
+        addSubview(host)
+        selection.contents = { [weak self] in self.map { [$0.host] } ?? [] }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// 从上往下第 index 行（滑块要求父视图的坐标是从下往上的）
+    private var slot: CGRect {
+        CGRect(x: 0, y: bounds.maxY - CGFloat(index + 1) * rowHeight, width: bounds.width, height: rowHeight).insetBy(dx: 0, dy: 1)
+    }
+
+    func update(rows: Rows, index: Int) {
+        host.rootView = rows
+        guard index != self.index else { return }
+        self.index = index
+        host.layoutSubtreeIfNeeded()   // 滑块经过时放大的是换好颜色的字
+        selection.move(to: slot)
+    }
+
+    override func layout() {
+        super.layout()
+        guard host.frame != bounds else { return }
+        host.frame = bounds
+        selection.move(to: slot, animated: false)
     }
 }
 
@@ -199,7 +234,7 @@ private struct Segments: NSViewRepresentable {
     let onSelect: (Int) -> Void
 
     func makeNSView(context: Context) -> SegmentedPill {
-        let view = SegmentedPill(titles: titles, help: nil, fontSize: 12, isCapsule: true)
+        let view = SegmentedPill(titles: titles, help: nil, fontSize: 12)
         view.selectedIndex = index
         return view
     }

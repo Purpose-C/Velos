@@ -595,8 +595,8 @@ final class ScreenshotSession: OverlayEventHandler {
         }
 
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        // Esc：调色盘开着时先关调色盘；之后的「结束文字输入 → 取消选中」和其他标注按键交给标注控制器（和编辑窗口共用）
-        if Int(event.keyCode) == kVK_Escape, toolbar.closeColorPicker() {
+        // Esc：调色盘、菜单开着时先关它；之后的「结束文字输入 → 取消选中」和其他标注按键交给标注控制器（和编辑窗口共用）
+        if Int(event.keyCode) == kVK_Escape, toolbar.closePopover() {
             refresh()
             return true
         }
@@ -664,8 +664,8 @@ final class ScreenshotSession: OverlayEventHandler {
             }
             return .arrow
         }
-        // 调色盘开着时是箭头（点调色盘外面只是关掉它）
-        if toolbar.isShowingColorPicker { return .arrow }
+        // 展开的菜单上是箭头；调色盘开着时到处都是（点外面只是关掉它）
+        if let popover = toolbar.popover, let window = popover.window, popover.covers(window.convertPoint(fromScreen: point)) { return .arrow }
         if let annotator, let p = canvasPoint(point), annotator.isOverTextEditor(p) { return .iBeam }
         // 选中标注的控制点上（或正在拖控制点）：调整大小的箭头
         if let annotator, let p = canvasPoint(point), let cursor = annotator.resizeCursor(at: p) { return cursor }

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 @testable import Velos
 
@@ -64,10 +65,12 @@ import Testing
         let first = (0..<3).map { _ in ToolbarButton(symbol: "pin", help: "钉") }
         let second = [ToolbarButton(symbol: "xmark", help: "取消")]
         let done = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "完成")
-        panel.addGroup(first.map { ($0, GlassPanel.controlHeight) })
+        panel.addGroup(first.map { ($0, GlassPanel.buttonWidth) })
         panel.addGroup(second.map { ($0, GlassPanel.controlHeight) })
         panel.addButton(done)
         #expect(panel.pieces.count == 2)   // 「完成」自己就是一块玻璃
+        // 选中的胶囊和玻璃两头的圆弧同心：离上下和离两头一样远
+        #expect(first[0].frame.minX == first[0].frame.minY && panel.pieces[0].maxX - first[2].frame.maxX == first[0].frame.minY)
         #expect(first.allSatisfy { panel.pieces[0].contains($0.frame) } && second.allSatisfy { panel.pieces[1].contains($0.frame) })
         #expect(panel.pieces[1].minX == panel.pieces[0].maxX + GlassPanel.gap && done.frame.minX == panel.pieces[1].maxX + GlassPanel.gap)
         #expect(panel.frame.size == CGSize(width: done.frame.maxX, height: GlassPanel.barHeight))
@@ -114,6 +117,66 @@ import Testing
         let slider = OpacitySlider()
         #expect(slider.accessibilityRole() == .slider && slider.accessibilityLabel() == "不透明度" && slider.accessibilityValue() as? String == "100%")
         #expect(slider.accessibilityPerformDecrement() && slider.accessibilityValue() as? String == "95%")
+    }
+
+    @Test func 面板从按钮里长出来_正好停住_关上缩回去() {
+        defer { Motion.debugReduced = nil }
+        Motion.debugReduced = false
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 600, height: 400))
+        func open(at y: CGFloat, below: Bool) -> (menu: GlassMenu, button: CGRect) {
+            let button = CGRect(x: 280, y: y, width: 52, height: 34), bar = CGRect(x: 100, y: y - 4, width: 400, height: 42)
+            let menu = GlassMenu(items: [.init(id: "a", title: "马赛克", isSelected: true), .init(id: "b", title: "模糊", isSelected: false)],
+                                 blending: .withinWindow) { _ in }
+            menu.present(in: host, from: button, avoiding: bar, below: below)
+            #expect(!menu.frame.intersects(bar) && host.bounds.contains(menu.frame))
+            return (menu, button.offsetBy(dx: -menu.frame.minX, dy: -menu.frame.minY))
+        }
+        let (menu, button) = open(at: 200, below: true)
+        #expect(menu.frame.maxY < 200 && menu.debugPanelFrame == button)   // 在下面；从按钮的大小开始
+        var tallest: CGFloat = 0
+        for _ in 0..<60 {
+            menu.debugAdvance(1.0 / 60)
+            tallest = max(tallest, menu.debugPanelFrame.height)
+        }
+        #expect(menu.debugPanelFrame == menu.bounds && tallest <= button.maxY + 0.01)   // 最多拉长到按钮的上边，不会冲过头
+        menu.close()
+        #expect(!menu.isOpen && menu.superview == nil)   // 不在窗口里：不等动画
+        #expect(open(at: 20, below: true).menu.frame.minY > 58)    // 下面放不下：上面
+        #expect(open(at: 340, below: false).menu.frame.maxY < 340)   // 上面放不下：下面
+    }
+
+    @Test func 马赛克和模糊合成一个按钮_记住上次用的() {
+        let before = ToolStyleMemory.cover
+        defer { ToolStyleMemory.cover = before }
+        ToolStyleMemory.cover = .mosaic
+        let host = NSView(frame: CGRect(x: 0, y: 0, width: 1200, height: 600)), toolbar = AnnotationToolbar()
+        var tool: AnnotationTool? = .pen
+        func refresh() { toolbar.update(tool: tool, style: AnnotationStyle(), canUndo: false, canRedo: false) }
+        toolbar.onSelectTool = { tool = $0; refresh() }
+        host.addSubview(toolbar)
+        toolbar.setFrameOrigin(CGPoint(x: 100, y: 300))
+        toolbar.debugTapCover()
+        #expect(tool == .mosaic && toolbar.popover?.isOpen == true)   // 一点就能用，同时展开
+        (toolbar.popover as? GlassMenu)?.debugChoose(1)
+        #expect(tool == .blur && ToolStyleMemory.cover == .blur && toolbar.popover == nil)
+        toolbar.debugTapCover()
+        #expect(tool == .blur && toolbar.popover != nil)              // 选着时再点：展开
+        toolbar.debugTapCover()
+        #expect(tool == nil && toolbar.popover == nil)                // 展开着再点：不用它了
+        toolbar.debugTapCover()
+        #expect(tool == .blur)
+        toolbar.removeFromSuperview()
+        #expect(toolbar.popover == nil)
+    }
+
+    @Test func 设置侧栏的选中块从上往下数() throws {
+        let list = SelectionListView(rows: Text("一"), rowHeight: 36, index: 0)
+        list.frame = CGRect(x: 0, y: 0, width: 160, height: 216)
+        list.layoutSubtreeIfNeeded()
+        let block = try #require(list.subviews.compactMap { $0 as? SlidingSelection }.first)
+        #expect(!list.isFlipped && block.frame == CGRect(x: 0, y: 181, width: 160, height: 34))   // 玻璃按从下往上的坐标画
+        list.update(rows: Text("二"), index: 3)
+        #expect(block.frame == CGRect(x: 0, y: 73, width: 160, height: 34))
     }
 
     @Test func 减弱动态效果时直接到位() {

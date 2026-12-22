@@ -46,13 +46,10 @@ enum ColorCode {
 /// 任意颜色的调色盘：饱和度 / 亮度方块 + 色相条 + 颜色代码输入框；
 /// 剪贴板里有颜色代码（例如截图界面按 C 复制的）时，多一个「使用剪贴板颜色」按钮。
 /// 改动实时生效；点调色盘外面、按 Enter 或 Esc 关闭。
-final class ColorPickerView: NSView, NSTextFieldDelegate {
+final class ColorPickerView: GlassPopover, NSTextFieldDelegate {
     /// 选了颜色（不透明）；opacity 不为 nil 表示颜色代码里带了不透明度
     var onChange: ((NSColor, CGFloat?) -> Void)?
-    var onClose: (() -> Void)?
 
-    private let panel: GlassPanel
-    private let catcher = DismissCatcher()
     private let square = SaturationBrightnessView()
     private let hueBar = HueBar()
     private let preview = NSView()
@@ -63,38 +60,16 @@ final class ColorPickerView: NSView, NSTextFieldDelegate {
     private static let width: CGFloat = 228
     private static let inset: CGFloat = 12
 
-    /// 在 superview 里弹出，位置在 anchor（触发按钮）上方，放不下就放下方
-    @discardableResult
-    static func show(in superview: NSView, anchor: CGRect, color: NSColor,
-                     blending: NSVisualEffectView.BlendingMode) -> ColorPickerView {
-        let picker = ColorPickerView(color: color, blending: blending)
-        picker.catcher.frame = superview.bounds
-        picker.catcher.onDismiss = { [weak picker] in picker?.close() }
-        superview.addSubview(picker.catcher)
-        superview.addSubview(picker)
-        let size = picker.frame.size
-        var origin = CGPoint(x: anchor.midX - size.width / 2, y: anchor.maxY + 8)
-        if origin.y + size.height > superview.bounds.maxY - 4 { origin.y = anchor.minY - 8 - size.height }
-        origin.x = min(max(origin.x, 4), superview.bounds.maxX - size.width - 4)
-        picker.setFrameOrigin(CGPoint(x: origin.x.rounded(), y: origin.y.rounded()))
-        return picker
-    }
-
-    private init(color: NSColor, blending: NSVisualEffectView.BlendingMode) {
-        panel = GlassPanel(cornerRadius: 16, blending: blending)
-        super.init(frame: .zero)
+    init(color: NSColor, blending: NSVisualEffectView.BlendingMode) {
         let srgb = color.usingColorSpace(.sRGB) ?? color
-        hue = srgb.hueComponent
-        saturation = srgb.saturationComponent
-        brightness = srgb.brightnessComponent
-
         let w = Self.width, inset = Self.inset, inner = w - inset * 2
         let clipboard = Self.clipboardColor().flatMap { ColorCode.hex($0.color) == ColorCode.hex(srgb) ? nil : $0 }
         let clipboardHeight: CGFloat = clipboard == nil ? 0 : 34
         let height = inset + 132 + 10 + 14 + 12 + 26 + clipboardHeight + inset
-        frame = CGRect(x: 0, y: 0, width: w, height: height)
-        panel.frame = bounds
-        addSubview(panel)
+        super.init(size: CGSize(width: w, height: height), cornerRadius: GlassPanel.barHeight / 2, blending: blending)
+        hue = srgb.hueComponent
+        saturation = srgb.saturationComponent
+        brightness = srgb.brightnessComponent
 
         var y = height - inset - 132
         square.frame = CGRect(x: inset, y: y, width: inner, height: 132)
@@ -103,21 +78,21 @@ final class ColorPickerView: NSView, NSTextFieldDelegate {
             self?.brightness = b
             self?.emit()
         }
-        panel.addSubview(square)
+        content.addSubview(square)
         y -= 10 + 14
         hueBar.frame = CGRect(x: inset, y: y, width: inner, height: 14)
         hueBar.onChange = { [weak self] h in
             self?.hue = h
             self?.emit()
         }
-        panel.addSubview(hueBar)
+        content.addSubview(hueBar)
         y -= 12 + 26
         preview.frame = CGRect(x: inset, y: y, width: 26, height: 26)
         preview.wantsLayer = true
         preview.layer?.cornerRadius = 13
         preview.layer?.borderWidth = 1.5
         preview.layer?.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
-        panel.addSubview(preview)
+        content.addSubview(preview)
         field.frame = CGRect(x: inset + 34, y: y + 1, width: inner - 34, height: 24)
         field.delegate = self
         field.placeholderString = "#FF5733"
@@ -125,7 +100,7 @@ final class ColorPickerView: NSView, NSTextFieldDelegate {
         field.bezelStyle = .roundedBezel
         field.focusRingType = .none
         field.toolTip = "输入或粘贴颜色代码，例如 #FF5733、#F53、rgb(255, 87, 51)；按 Enter 确定"
-        panel.addSubview(field)
+        content.addSubview(field)
         if let clipboard {
             y -= 8 + 26
             let button = PillButton(title: "使用剪贴板颜色 \(ColorCode.hex(clipboard.color))", symbol: "doc.on.clipboard",
@@ -136,22 +111,13 @@ final class ColorPickerView: NSView, NSTextFieldDelegate {
                 self?.apply(clipboard.color, opacity: clipboard.opacity)
                 self?.close()
             }
-            panel.addSubview(button)
+            content.addSubview(button)
             clipboardButton = button
         }
         syncControls(updateField: true)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    var isOpen: Bool { superview != nil }
-
-    func close() {
-        guard isOpen else { return }
-        catcher.removeFromSuperview()
-        removeFromSuperview()
-        onClose?()
-    }
 
     private var currentColor: NSColor {
         NSColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1).usingColorSpace(.sRGB)!
@@ -254,7 +220,7 @@ private final class SaturationBrightnessView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9)
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
         NSColor(hue: hue, saturation: 1, brightness: 1, alpha: 1).setFill()

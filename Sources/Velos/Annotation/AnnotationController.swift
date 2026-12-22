@@ -14,6 +14,21 @@ final class AnnotationLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { nil }
 }
 
+/// 直接在图上打字的输入框。用输入法打字时，还没选定的字不会触发 textDidChange，要另外盯着
+private final class InlineTextView: NSTextView {
+    var onEdit: (() -> Void)?
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        onEdit?()
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        onEdit?()
+    }
+}
+
 /// 标注的交互：拖拽画形状、单击放序号、文字输入、选中已有标注后拖动 / 删除，以及撤销 / 重做。
 /// 截图界面和重新编辑窗口共用。所有坐标都是画布坐标（见 Annotation）。
 @MainActor
@@ -59,7 +74,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     private var moving: (start: CGPoint, original: Annotation, recordedUndo: Bool)?
     /// 正在拖选中标注的控制点调整大小：哪个控制点、拖动前的样子、是否已记撤销点
     private var resizing: (handle: Annotation.ResizeHandle, original: Annotation, recordedUndo: Bool)?
-    private var textView: NSTextView?
+    private var textView: InlineTextView?
     private var textTopLeft: CGPoint = .zero
     /// 正在改的是哪段写好的文字（双击它打开的）；新写的为 nil
     private var editedTextID: UUID?
@@ -80,10 +95,15 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
 
     func render(in ctx: CGContext) {
         ctx.saveGState()
-        if !canvasBounds.isEmpty { ctx.clip(to: canvasBounds) }
+        if !canvasBounds.isEmpty { ctx.clip(to: PixelGrid(ctx).align(canvasBounds)) }
         renderer.draw(document.annotations.filter { $0.id != editedTextID }, in: ctx)   // 正在改的文字由输入框显示
         if let inProgress {
             renderer.draw(inProgress, in: ctx)
+        }
+        if let textView, textStyle.filled {
+            let style = textStyle, size = textView.frame.size
+            let text = CGRect(x: textTopLeft.x, y: textTopLeft.y - size.height, width: size.width - Self.caretRoom, height: size.height)
+            renderer.drawTextBackground(behind: text, fontSize: style.size, color: style.color.withAlphaComponent(style.opacity).cgColor, in: ctx)
         }
         ctx.restoreGState()
         // 控制点：只画在屏幕上，不进入输出的图片
@@ -451,6 +471,11 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
             let length = hypot(dx, dy)
             end = CGPoint(x: start.x + cos(angle) * length, y: start.y + sin(angle) * length).clamped(to: canvasBounds)
         }
+        // 差一点点就横平竖直的线拉直：斜得这么少，看起来只是一级一级的台阶
+        if tool == .line || tool == .arrow {
+            let dx = abs(end.x - start.x), dy = abs(end.y - start.y)
+            if dy < dx * 0.012 { end.y = start.y } else if dx < dy * 0.012 { end.x = start.x }
+        }
         let shape: Annotation.Shape = switch tool {
         case .rectangle: .rectangle(rect())
         case .ellipse: .ellipse(rect())
@@ -477,23 +502,26 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     ///   - caret: 光标放在离这里最近的字旁边
     private func beginTextEditing(at topLeft: CGPoint, replacing old: (id: UUID, string: String)? = nil, caret: CGPoint? = nil) {
         guard let hostView else { return }
+        // 对齐到屏幕的像素：输入框落在半个像素上，里面的字会糊
+        let topLeft = old == nil ? aligned(topLeft, in: hostView) : topLeft
         editedTextID = old?.id
         let fontSize = textStyle.size
-        let textView = NSTextView(frame: CGRect(x: topLeft.x, y: topLeft.y - fontSize * 1.3, width: 40, height: fontSize * 1.3))
+        let textView = InlineTextView(frame: CGRect(x: topLeft.x, y: topLeft.y - fontSize * 1.3, width: 40, height: fontSize * 1.3))
         textView.delegate = self
+        textView.onEdit = { [weak self] in self?.fitTextView() }
         textView.isRichText = false
         textView.importsGraphics = false
         textView.allowsUndo = true
         textView.drawsBackground = false
-        textView.isHorizontallyResizable = true
-        textView.isVerticallyResizable = true
+        // 大小由 fitTextView 定；让它自己变的话会缩到正好贴着字，底色就窄了
+        textView.isHorizontallyResizable = false
+        textView.isVerticallyResizable = false
         // 与输出时的文字排版完全一致：不留内边距
         textView.textContainerInset = .zero
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainer?.widthTracksTextView = false
         textView.textContainer?.containerSize = CGSize(width: 10_000, height: 10_000)
         textView.wantsLayer = true
-        textView.layer?.borderWidth = 1
         textView.layer?.borderColor = NSColor.white.withAlphaComponent(0.7).cgColor
         textView.layer?.cornerRadius = 2
         hostView.addSubview(textView)
@@ -506,6 +534,12 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         onChange?()
     }
 
+    private func aligned(_ point: CGPoint, in view: NSView) -> CGPoint {
+        guard let window = view.window else { return point }
+        let pixel = window.convertPointToBacking(view.convert(point, to: nil))
+        return view.convert(window.convertPointFromBacking(CGPoint(x: pixel.x.rounded(), y: pixel.y.rounded())), from: nil)
+    }
+
     /// 输入框里文字的样式：改写好的文字时是它自己的，新写的是文字工具现在的
     private var textStyle: AnnotationStyle {
         guard let old = editedTextID.flatMap({ document.annotation(withID: $0) }) else { return style }
@@ -515,29 +549,30 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     private func applyStyleToTextView() {
         guard let textView else { return }
         let style = textStyle
-        // 有底色时：输入框也显示底色，文字自动用白 / 黑字，看到的就是完成后的样子
+        // 看到的就是完成后的样子：有底色时文字自动用白 / 黑字，底色由标注层画（render）
         let foreground = style.filled ? Annotation.textColor(onBackground: style.color) : style.color
-        let attributes = Annotation.textAttributes(color: foreground, fontSize: style.size)
+        let attributes = Annotation.textAttributes(color: foreground.withAlphaComponent(style.opacity), fontSize: style.size)
         textView.typingAttributes = attributes
         textView.textStorage?.setAttributes(attributes, range: NSRange(location: 0, length: textView.string.utf16.count))
+        textView.markedTextAttributes = attributes.merging([.underlineStyle: NSUnderlineStyle.single.rawValue]) { $1 }   // 输入法里还没选定的字：只多一条下划线
         textView.insertionPointColor = foreground
-        textView.drawsBackground = style.filled
-        textView.backgroundColor = style.filled ? style.color.withAlphaComponent(style.opacity) : .clear
+        textView.layer?.borderWidth = style.filled ? 0 : 1   // 没有底色时画一圈细边，看得出输入框在哪
         fitTextView()
     }
 
-    /// 随输入内容调整输入框大小，左上角保持不动
+    /// 输入框比文字宽出这么多，放光标
+    private static let caretRoom: CGFloat = 4
+
+    /// 随输入内容（包括输入法里还没选定的字）调整输入框大小，左上角保持不动。
+    /// 大小和完成后画出来的用同一个算法，底色才会一样大
     private func fitTextView() {
-        guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
-        layoutManager.ensureLayout(for: container)
-        let used = layoutManager.usedRect(for: container).size
-        let lineHeight = Annotation.textFont(size: textStyle.size).boundingRectForFont.height
-        let size = CGSize(width: max(ceil(used.width) + 4, 20), height: max(ceil(used.height), ceil(lineHeight)))
-        textView.frame = CGRect(x: textTopLeft.x, y: textTopLeft.y - size.height, width: size.width, height: size.height)
-    }
-
-    func textDidChange(_ notification: Notification) {
-        fitTextView()
+        guard let textView else { return }
+        // 空的、或刚换行时最后一行还没有字，补一个看不见的占住高度
+        let last = textView.string.last
+        let string = textView.string + (last == nil || last?.isNewline == true ? "\u{200B}" : "")
+        let size = AnnotationRenderer.textSize(NSAttributedString(string: string, attributes: [.font: Annotation.textFont(size: textStyle.size)]))
+        textView.frame = CGRect(x: textTopLeft.x, y: textTopLeft.y - size.height, width: size.width + Self.caretRoom, height: size.height)
+        redraw()
     }
 
     /// Enter：确认这段文字（不是完成截图）；Shift+Enter：换行；Esc：结束输入（保留已输入的文字）。

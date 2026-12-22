@@ -166,7 +166,7 @@ private struct SettingsRootView: View {
     }
 }
 
-/// 左侧栏目：图标 + 名称；选中的是一块暗的圆角块 + 杏色的图标和字，换栏目时滑过去（和标注工具栏一样）
+/// 左侧栏目：图标 + 名称；选中的样子和动作都和标注工具栏一样
 private struct SettingsSidebar: View {
     @ObservedObject var selection: SettingsSelection
     let onSelect: (SettingsTab) -> Void
@@ -185,14 +185,11 @@ private struct SettingsSidebar: View {
                 .padding(.leading, inset + 10)
                 .padding(.bottom, 12)
 
-            let index = CGFloat(tabs.firstIndex(of: selection.tab) ?? 0)
-            GeometryReader { proxy in
-                ZStack(alignment: .topLeading) {
-                    SelectionBlock(rect: CGRect(x: 0, y: index * rowHeight + 2, width: proxy.size.width, height: rowHeight - 4))
-                    VStack(spacing: 0) {
-                        ForEach(tabs, id: \.self) { tab in
-                            row(tab)
-                        }
+            let index = tabs.firstIndex(of: selection.tab) ?? 0
+            SelectionList(rowHeight: rowHeight, index: index) {
+                VStack(spacing: 0) {
+                    ForEach(tabs, id: \.self) { tab in
+                        row(tab)
                     }
                 }
             }
@@ -214,12 +211,12 @@ private struct SettingsSidebar: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(selected ? Color.accentInk : Color.ink)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .frame(height: rowHeight)
         .background(
-            RoundedRectangle(cornerRadius: SlidingSelection.cornerRadius, style: .continuous)
+            Capsule()
                 .fill(Color.hover)
-                .padding(.vertical, 2)
+                .padding(.vertical, 1)
                 .opacity(!selected && selection.hovered == tab ? 1 : 0)
         )
         .contentShape(Rectangle())

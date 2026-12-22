@@ -50,7 +50,7 @@ class ValueSlider: PanelControl {
     }
 
     private var track: CGRect {
-        CGRect(x: 8 + titleWidth, y: bounds.midY - 2, width: max(10, bounds.width - 58 - titleWidth), height: 4)
+        CGRect(x: 8 + titleWidth, y: bounds.midY - 2, width: max(10, bounds.width - 64 - titleWidth), height: 4)
     }
 
     override func updateAppearance() { needsDisplay = true }
@@ -154,7 +154,7 @@ class ValueSlider: PanelControl {
 
 /// 不透明度：10% ~ 100%，取整到 1%，滚动一次 5%
 final class OpacitySlider: ValueSlider {
-    static let width: CGFloat = 118
+    static let width: CGFloat = 124
 
     override init(frame: NSRect) {
         super.init(frame: frame)

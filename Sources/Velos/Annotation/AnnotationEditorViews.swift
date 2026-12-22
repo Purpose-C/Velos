@@ -175,6 +175,7 @@ final class EditorZoomView: NSScrollView {
 final class EditorCanvasView: NSView {
     weak var editor: AnnotationEditorWindowController?
     private let imageLayer = CALayer()
+    private weak var annotationLayer: CALayer?
 
     init(image: CGImage, imageSize: CGSize, displaySize: CGSize, scale: CGFloat) {
         super.init(frame: CGRect(origin: .zero, size: displaySize))
@@ -193,8 +194,37 @@ final class EditorCanvasView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func installAnnotationLayer(_ annotationLayer: CALayer) {
-        annotationLayer.frame = bounds
+        self.annotationLayer = annotationLayer
         layer?.addSublayer(annotationLayer)
+        fitAnnotationLayer()
+        guard let clip = enclosingScrollView?.contentView else { return }
+        clip.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(fitAnnotationLayer), name: NSView.boundsDidChangeNotification, object: clip)
+    }
+
+    /// 标注层只盖住看得见的那一块，按屏幕上的像素画：图片缩小、放大着看时，线和字还是清楚的
+    /// （按原图的像素画再整层缩放就糊了）；很长的长截图也只占一屏的内存
+    @objc private func fitAnnotationLayer() {
+        guard let annotationLayer, let window else { return }
+        let visible = window.convertToBacking(convert(visibleRect, to: nil)).integral
+        let area = convert(window.convertFromBacking(visible), from: nil)
+        guard area.width > 0, area.height > 0 else { return }
+        let density = visible.width / area.width
+        guard annotationLayer.bounds != area || annotationLayer.contentsScale != density else { return }
+        annotationLayer.contentsScale = density
+        annotationLayer.bounds = area
+        annotationLayer.position = CGPoint(x: area.midX, y: area.midY)
+        annotationLayer.setNeedsDisplay()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        fitAnnotationLayer()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        fitAnnotationLayer()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

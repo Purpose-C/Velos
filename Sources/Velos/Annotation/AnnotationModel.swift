@@ -19,23 +19,26 @@ enum AnnotationTool: String, CaseIterable {
         }
     }
 
-    var symbol: String {
+    var icon: NSImage? {
         switch self {
-        case .rectangle: "rectangle"
-        case .ellipse: "circle"
-        case .arrow: "arrow.up.right"
-        case .line: "line.diagonal"
-        case .pen: "scribble"
-        case .highlighter: "highlighter"
-        case .text: "t.square"   // 不用 textformat：中文环境下它会被系统本地化成「格式」两个字
-        case .counter: "1.circle"
-        case .mosaic: "checkerboard.rectangle"
-        case .blur: "drop.halffull"
+        case .rectangle: VelosIcons.symbol("rectangle")
+        case .ellipse: VelosIcons.symbol("circle")
+        case .arrow: VelosIcons.symbol("arrow.up.right")
+        case .line: VelosIcons.symbol("line.diagonal")
+        case .pen: VelosIcons.symbol("scribble")
+        case .highlighter: VelosIcons.highlighter
+        case .text: VelosIcons.symbol("t.square")   // 不用 textformat：中文环境下它会被系统本地化成「格式」两个字
+        case .counter: VelosIcons.symbol("1.circle")
+        case .mosaic: VelosIcons.mosaic
+        case .blur: VelosIcons.blur
         }
     }
 
+    /// 遮住内容的两种办法，工具栏上合成一个按钮，点开选
+    static let covers: [AnnotationTool] = [.mosaic, .blur]
+
     /// 马赛克和模糊没有颜色，只有强度
-    var usesColor: Bool { self != .mosaic && self != .blur }
+    var usesColor: Bool { !Self.covers.contains(self) }
 }
 
 /// 每种工具的「大小」：属性栏里用拉条精确调整，单位都是点
@@ -43,8 +46,7 @@ extension AnnotationTool {
     /// 拉条左边的名称
     var sizeTitle: String {
         switch self {
-        case .rectangle, .ellipse, .arrow, .line, .pen: "粗细"
-        case .highlighter: "宽度"
+        case .rectangle, .ellipse, .arrow, .line, .pen, .highlighter: "粗细"
         case .text: "字号"
         case .counter: "大小"
         case .mosaic, .blur: "强度"
@@ -83,7 +85,7 @@ extension AnnotationTool {
     var fillTitle: String { self == .text ? "文字背景（底色用所选颜色）" : "实心" }
 }
 
-/// 标注颜色：红、黄、绿、蓝、白、黑
+/// 标注颜色：红、黄、绿、蓝、白、灰、黑
 enum AnnotationPalette {
     static let colors: [NSColor] = [
         NSColor(srgbRed: 1.00, green: 0.23, blue: 0.19, alpha: 1),
@@ -91,6 +93,7 @@ enum AnnotationPalette {
         NSColor(srgbRed: 0.20, green: 0.78, blue: 0.35, alpha: 1),
         NSColor(srgbRed: 0.04, green: 0.52, blue: 1.00, alpha: 1),
         .white,
+        NSColor(srgbRed: 0.56, green: 0.56, blue: 0.58, alpha: 1),
         .black,
     ]
 }
@@ -111,18 +114,28 @@ struct AnnotationStyle {
 @MainActor
 enum ToolStyleMemory {
     private static let key = "annotationToolStyles"
+    private static let coverKey = "annotationCover"
     private static var styles: [AnnotationTool: AnnotationStyle]?
 
     private static let defaults: UserDefaults = {
         #if DEBUG
         // 自测从默认的样式开始，不用用户上次选的
-        if AppIdentity.selfTestDirectory != nil { AppIdentity.defaults.removeObject(forKey: key) }
+        if AppIdentity.selfTestDirectory != nil {
+            AppIdentity.defaults.removeObject(forKey: key)
+            AppIdentity.defaults.removeObject(forKey: coverKey)
+        }
         #endif
         return AppIdentity.defaults
     }()
 
     static func style(for tool: AnnotationTool) -> AnnotationStyle {
         loaded()[tool] ?? AnnotationStyle(size: tool.defaultSize)
+    }
+
+    /// 马赛克、模糊里上次用的那种
+    static var cover: AnnotationTool {
+        get { defaults.string(forKey: coverKey).flatMap(AnnotationTool.init).flatMap { AnnotationTool.covers.contains($0) ? $0 : nil } ?? .mosaic }
+        set { defaults.set(newValue.rawValue, forKey: coverKey) }
     }
 
     static func remember(_ style: AnnotationStyle, for tool: AnnotationTool) {
@@ -177,7 +190,9 @@ enum ToolStyleMemory {
     /// 自测结束：删掉测试用的设置
     static func debugCleanUp() {
         styles = nil
-        if AppIdentity.selfTestDirectory != nil { defaults.removeObject(forKey: key) }
+        guard AppIdentity.selfTestDirectory != nil else { return }
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: coverKey)
     }
     #endif
 }
@@ -263,11 +278,11 @@ struct Annotation: Identifiable {
         [.font: textFont(size: fontSize), .foregroundColor: color]
     }
 
-    /// 有底色的文字：文字用白色还是黑色（浅色底上用黑字，其他用白字）
+    /// 有底色的文字、序号：字用白色还是黑色（白、黄这类浅色底上用黑字，其他用白字）
     static func textColor(onBackground background: NSColor) -> NSColor {
         guard let c = background.usingColorSpace(.sRGB) else { return .white }
         let luminance = 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
-        return luminance > 0.6 ? .black : .white
+        return luminance > 0.65 ? .black : .white
     }
 
     /// 文字底色比文字本身大出的边距

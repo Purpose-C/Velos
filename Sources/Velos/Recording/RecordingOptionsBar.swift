@@ -33,9 +33,9 @@ final class RecordingOptionsBar: NSView {
         frameRate.onSelect = { [weak self] index in self?.setFrameRate(index == 0 ? .fps30 : .fps60) }
         startButton.action = { [weak self] in self?.onStart?() }
 
-        let size = GlassPanel.controlHeight
-        panel.addGroup([(systemAudioButton, size), (microphoneButton, size), (deviceButton, 20), (cursorButton, size)])
-        panel.addGroup([(frameRate, 74)])
+        let size = GlassPanel.buttonWidth
+        panel.addGroup([(systemAudioButton, size), (microphoneButton, size), (deviceButton, 22), (cursorButton, size)])
+        panel.addGroup([(frameRate, size * 2 + GlassPanel.spacing)])
         panel.addButton(startButton)
         setFrameSize(panel.frame.size)
         refresh()
@@ -71,7 +71,8 @@ final class RecordingOptionsBar: NSView {
     }
 
     override func removeFromSuperview() {
-        closeMenu()
+        deviceMenu?.close(animated: false)
+        deviceMenu = nil
         super.removeFromSuperview()
     }
 
@@ -131,12 +132,13 @@ final class RecordingOptionsBar: NSView {
         let devices = [("", "系统默认（\(AudioDevices.defaultDeviceName)）")]
             + AudioDevices.all().map { ($0.uniqueID, $0.localizedName) }
         let items = devices.map { GlassMenu.Item(id: $0.0, title: $0.1, isSelected: $0.0 == current) }
-        let anchor = convert(deviceButton.frame, from: panel)
-        deviceMenu = GlassMenu.show(items: items, in: host, anchor: convert(anchor, to: host), blending: blending) { [weak self] id in
+        let menu = GlassMenu(items: items, blending: blending) { [weak self] id in
             Preferences.shared.microphoneDeviceID = id
             self?.enableMicrophone()
             self?.changed()
         }
+        menu.present(in: host, from: host.convert(deviceButton.frame, from: panel), avoiding: frame)
+        deviceMenu = menu
     }
 
     @MainActor

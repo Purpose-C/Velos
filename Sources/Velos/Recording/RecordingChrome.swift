@@ -102,7 +102,8 @@ final class RecordingControlBar: ScreenPanel {
     // MARK: - 布局
 
     private func relayout() {
-        let h = GlassPanel.barHeight, button = GlassPanel.controlHeight
+        let h = GlassPanel.barHeight
+        let button = CGSize(width: GlassPanel.buttonWidth, height: GlassPanel.controlHeight)
         var x: CGFloat = 16
         dot.frame = CGRect(x: x, y: (h - 8) / 2, width: 8, height: 8)
         x += 8 + 8
@@ -116,13 +117,13 @@ final class RecordingControlBar: ScreenPanel {
         }
         separator.frame = CGRect(x: x, y: (h - 20) / 2, width: 1, height: 20)
         x += 1 + 6
-        pauseButton.frame = CGRect(x: x, y: (h - button) / 2, width: button, height: button)
-        x += button + 2
+        pauseButton.frame = CGRect(origin: CGPoint(x: x, y: GlassPanel.padding), size: button)
+        x += button.width + GlassPanel.spacing
         if !microphoneButton.isHidden {
-            microphoneButton.frame = CGRect(x: x, y: (h - button) / 2, width: button, height: button)
-            x += button + 2
+            microphoneButton.frame = CGRect(origin: CGPoint(x: x, y: GlassPanel.padding), size: button)
+            x += button.width + GlassPanel.spacing
         }
-        x += GlassPanel.padding - 2
+        x += GlassPanel.padding - GlassPanel.spacing
         bar.pieces = [CGRect(x: 0, y: 0, width: x, height: h)]
         // 「停止」自己是一块
         stopButton.frame = CGRect(x: x + GlassPanel.gap, y: 0, width: stopButton.fittingWidth, height: h)

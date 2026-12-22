@@ -2,7 +2,7 @@ import AppKit
 
 // 截图工具栏、录屏条、下拉菜单、缩略图共用的样子：浅色的液态玻璃（着色器见 LiquidGlass 文件夹），不跟着系统变深。
 // - 一组按钮一块胶囊形的玻璃，组和组之间空开，不画分隔线
-// - 图标和文字是深灰色；选中的是一块白的圆角方块 + 深杏色图标，换选中项时滑过去，不回弹
+// - 图标和文字是深灰色；选中的是一块白的胶囊 + 深杏色图标，两头的圆弧和玻璃条的同心，换选中项时变成透镜滑过去，不回弹
 // - 只有「完成」（杏色）、「开始录制」「停止」（珊瑚红）带颜色
 
 // MARK: - 配色
@@ -24,14 +24,14 @@ enum Palette {
     static let hot = NSColor(srgbRed: 0.93, green: 0.37, blue: 0.30, alpha: 1)
 
     /// 玻璃自己的白：后面是深色画面时，深灰的图标和文字也看得清
-    static let glass = NSColor(white: 1, alpha: 0.66)
+    static let glass = NSColor(white: 1, alpha: 0.5)
     /// 设置、翻译窗口里的普通按钮
     static let button = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
     /// 图标和文字
     static let ink = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 1)
     static let secondaryInk = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 0.64)
     static let disabledInk = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 0.28)
-    /// 选中的圆角方块：比玻璃再白一块，加一圈细边，后面是白纸时也分得出来
+    /// 选中的胶囊：比玻璃再白一块，加一圈细边，后面是白纸时也分得出来
     static let selection = NSColor(white: 1, alpha: 0.85)
     static let selectionEdge = NSColor(white: 0, alpha: 0.1)
     /// 鼠标悬停、按下的底色
@@ -68,7 +68,7 @@ final class GlassPlate: NSView {
     private let blending: NSVisualEffectView.BlendingMode
     var color: NSColor { didSet { if color != oldValue { redraw() } } }
     /// nil 表示胶囊形（圆角 = 高度的一半）
-    private let cornerRadius: CGFloat?
+    var cornerRadius: CGFloat? { didSet { if cornerRadius != oldValue { redraw() } } }
     /// 上次画的时候在哪、多大：没变就不重画
     private var drawn: (place: CGRect, scale: CGFloat)?
 
@@ -246,21 +246,22 @@ final class GlassPlate: NSView {
 /// 玻璃面板：控件直接加为它的子视图。
 /// 工具栏从左往右一组一组地加（addGroup、addButton），一组按钮一块玻璃，中间空开
 final class GlassPanel: NSView {
-    /// 一排按钮的高度，和按钮、间距
+    /// 一排按钮的高度，和按钮、间距。按钮比高宽一点：选中时是一块胶囊，离玻璃的上下和两头一样远
     static let barHeight: CGFloat = 42
-    static let controlHeight: CGFloat = 32
+    static let controlHeight: CGFloat = 34
+    static let buttonWidth: CGFloat = 40
     static let padding: CGFloat = (barHeight - controlHeight) / 2
     static let spacing: CGFloat = 2
     /// 组和组之间、上下两排之间空多少
     static let gap: CGFloat = 8
 
     private let blending: NSVisualEffectView.BlendingMode
-    private let cornerRadius: CGFloat?
+    /// nil 表示胶囊形（圆角 = 高度的一半）
+    var cornerRadius: CGFloat? { didSet { for plate in plates { plate.cornerRadius = cornerRadius } } }
     private var plates: [GlassPlate] = []
     /// 玻璃分成哪几块；空着就是整个面板一块
     var pieces: [CGRect] = [] { didSet { needsLayout = true } }
 
-    /// - Parameter cornerRadius: nil 表示胶囊形（圆角 = 高度的一半）
     init(cornerRadius: CGFloat? = nil, blending: NSVisualEffectView.BlendingMode) {
         self.cornerRadius = cornerRadius
         self.blending = blending

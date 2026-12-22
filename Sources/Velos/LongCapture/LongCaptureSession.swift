@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 /// 长截图：在截图界面框选区域、点工具栏的「长截图」后开始。
 ///
 /// - 截图界面关闭，焦点还给原来的 App；选区外变暗、选区加边框（都不拦截鼠标），你在选区里滚动页面，Velos 边滚边拼接
-/// - 控制条：自动滚动、取消、编辑、钉图、保存、完成；旁边有拼接结果的实时预览（跟着滚动的位置走）
+/// - 控制条：自动滚动、拼好的长度、取消、完成；旁边有拼接结果的实时预览（跟着滚动的位置走）
 /// - 不碰滚动：不拦截、不限速、不读取滚轮事件，鼠标、触控板和装的任何滚动工具都照常工作；
 ///   拼接只看截到的画面（每秒最多 60 帧），滚得太快跟丢时自动从当前画面接回
 /// - 自动滚动（可选）：点控制条上的按钮，Velos 替你匀速、慢慢地往下滚；要「辅助功能」权限，只在用它时请求
@@ -66,10 +66,7 @@ final class LongCaptureSession {
     /// 接好控制条，把边框、控制条、预览显示出来
     private func showControls() {
         bar.onCancel = { [weak self] in self?.cancel() }
-        bar.onSave = { [weak self] in self?.complete(.save) }
-        bar.onDone = { [weak self] in self?.complete(.done) }
-        bar.onEdit = { [weak self] in self?.complete(.edit) }
-        bar.onPin = { [weak self] in self?.complete(.pin) }
+        bar.onDone = { [weak self] in self?.complete() }
         bar.onAutoScroll = { [weak self] in self?.toggleAutoScroll() }
         autoScroll.onChange = { [weak self] state in self?.autoScrollChanged(state) }
         engine.onUpdate = { [weak self] update in self?.handle(update) }
@@ -139,10 +136,7 @@ final class LongCaptureSession {
 
     // MARK: - 结束
 
-    /// 结束方式：完成（复制、缩略图）、保存到文件、打开编辑窗口继续标注、钉在屏幕上
-    enum Finish { case done, save, edit, pin }
-
-    private func complete(_ finish: Finish) {
+    private func complete() {
         guard !isFinished else { return }
         isFinished = true
         bar.setBusy()
@@ -154,27 +148,11 @@ final class LongCaptureSession {
             Log.capture.notice("长截图完成：\(image.width)×\(image.height) 像素")
             let size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
             // 位置用截取时选区在屏幕上的位置（只取开头那一屏的高度）：
-            // 缩略图、编辑窗口、钉图按它找所在的屏幕。按整张长图算的话中心点会落到屏幕下面很远，
+            // 缩略图按它找所在的屏幕。按整张长图算的话中心点会落到屏幕下面很远，
             // 多屏时可能落进另一块屏幕，缩略图就跑到别的屏幕上去了
             let shownHeight = min(size.height, region.height), shownWidth = min(size.width, region.width)
             let sourceRect = CGRect(x: region.minX, y: region.maxY - shownHeight, width: shownWidth, height: shownHeight)
-            switch finish {
-            case .edit:
-                // 直接打开编辑窗口（按原像素宽度显示、可滚动、可标注），完成后再复制 / 保存
-                // 什么都没做就关掉编辑窗口：长图不丢，没标注的原图挂到绳上（没开晾衣绳就显示缩略图）
-                let capture = CapturedImage(image: image, scale: scale, sourceRect: sourceRect)
-                AnnotationEditorWindowController.open(capture) { [scale] in
-                    guard Preferences.shared.historyEnabled else { return ThumbnailManager.shared.show(capture) }
-                    ClotheslineController.shared.showNextCapture(near: sourceRect, image: image)
-                    ScreenshotHistory.shared.record(image, scale: scale)
-                }
-            case .pin:
-                // 钉在屏幕上：长图在钉图窗口里滚动查看，⌥ + 滚轮缩放
-                _ = PinManager.shared.pin(CapturedImage(image: image, scale: scale, sourceRect: sourceRect))
-                ScreenshotHistory.shared.record(image, scale: scale)
-            case .done, .save:
-                ScreenshotOutput.deliver(image, scale: scale, sourceRect: sourceRect, forceSave: finish == .save)
-            }
+            ScreenshotOutput.deliver(image, scale: scale, sourceRect: sourceRect)
         }
     }
 

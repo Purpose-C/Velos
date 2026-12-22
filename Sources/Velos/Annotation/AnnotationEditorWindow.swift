@@ -28,15 +28,10 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
     /// 图片四周露出的「桌面」宽度：一眼看清图片的边界
     static let margin: CGFloat = 30
 
-    /// 没点完成、保存、钉图就关掉了窗口（Esc、关闭按钮）
-    private var onDiscard: (() -> Void)?
-
-    /// - Parameter onDiscard: 什么都没做就关掉时调用（长截图直接进编辑窗口，还没有存在任何地方）
     @discardableResult
-    static func open(_ capture: CapturedImage, onDiscard: (() -> Void)? = nil) -> AnnotationEditorWindowController? {
+    static func open(_ capture: CapturedImage) -> AnnotationEditorWindowController? {
         guard let image = capture.image else { return nil }
         let editor = AnnotationEditorWindowController(capture: capture, image: image)
-        editor.onDiscard = onDiscard
         openEditors.append(editor)
         editor.present()
         return editor
@@ -204,18 +199,15 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         case .longCapture: break   // 编辑窗口没有长截图按钮
         case .pin:
             guard let image = render() else { return }
-            let isUnsaved = onDiscard != nil   // 长截图直接进来的：钉图时也留一份
-            onDiscard = nil
             window.close()
             _ = PinManager.shared.pin(CapturedImage(image: image, scale: capture.scale, sourceRect: capture.sourceRect))
-            if isUnsaved || !annotator.document.isEmpty { ScreenshotHistory.shared.record(image, scale: capture.scale) }
+            if !annotator.document.isEmpty { ScreenshotHistory.shared.record(image, scale: capture.scale) }
         }
     }
 
     /// 完成：按设置复制、显示缩略图（save 为 true 时同时保存）
     private func finish(save: Bool) {
         guard let image = render() else { return }
-        onDiscard = nil
         window.close()
         ScreenshotOutput.deliver(image, scale: capture.scale, sourceRect: capture.sourceRect, forceSave: save, shutter: false)
     }
@@ -233,8 +225,8 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         // 方向键允许按住连续移动，其他键忽略自动重复
         if event.isARepeat && ArrowKey.direction(event.keyCode) == nil { return true }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        // Esc：调色盘开着时先关调色盘；之后的「结束文字输入 → 取消选中」和其他标注按键交给标注控制器（和截图界面共用）
-        if Int(event.keyCode) == kVK_Escape, toolbar.closeColorPicker() { return true }
+        // Esc：调色盘、菜单开着时先关它；之后的「结束文字输入 → 取消选中」和其他标注按键交给标注控制器（和截图界面共用）
+        if Int(event.keyCode) == kVK_Escape, toolbar.closePopover() { return true }
         if let handled = annotator.handleEditingKey(event) { return handled }
         switch Int(event.keyCode) {
         case kVK_Escape:
@@ -294,7 +286,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
 
     /// 鼠标所在位置的光标：选中标注的控制点上是调整大小的箭头；正好在已有标注上（或正在拖动）时是四向移动光标
     func canvasCursor(at point: CGPoint) -> NSCursor {
-        if toolbar.isShowingColorPicker { return .arrow }
+        if toolbar.popover?.covers(canvas.convert(point, to: nil)) == true { return .arrow }
         if annotator.isOverTextEditor(point) { return .iBeam }
         if let cursor = annotator.resizeCursor(at: point) { return cursor }
         if annotator.isMovingAnnotation || annotator.grabbableAnnotation(at: point) != nil { return .snapMove }
@@ -308,8 +300,6 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         annotator.endTextEditing()
         Self.openEditors.removeAll { $0 === self }
-        onDiscard?()
-        onDiscard = nil
         FrontmostAppGuard.returnAfterClosing(window)
     }
 
