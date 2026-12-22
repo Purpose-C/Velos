@@ -71,6 +71,15 @@ if [[ "$CONFIG" == "release" ]]; then
   strip -x "$APP/Contents/MacOS/$APP_NAME" "$SETTINGS_APP/Contents/MacOS/VelosSettings" "$SERVICE/Contents/MacOS/VelosOCR"
 fi
 
+# swift build 会把「按哪一版系统的 SDK 编译」写成最低支持的 15.0，系统就把 Velos 当成老 App：
+# 窗口左上角的红绿灯是老样子、老动效，提示框也是老款。改成真正用的 SDK 版本，和系统自带的 App 一样。
+# 最低支持的系统不变；文字识别服务不改（系统按这个版本挑识别模型，改了识别结果会变）
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+MIN_VERSION="$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$PLIST")"
+for binary in "$APP/Contents/MacOS/$APP_NAME" "$SETTINGS_APP/Contents/MacOS/VelosSettings"; do
+  vtool -set-build-version macos "$MIN_VERSION" "$SDK_VERSION" -replace -output "$binary" "$binary" 2>/dev/null
+done
+
 # VelosSettings 那份程序换一个自己的 UUID：和 Velos 一模一样的话，系统日志会把两个进程的名字弄混
 swift scripts/set-uuid.swift "$SETTINGS_APP/Contents/MacOS/VelosSettings" VelosSettings >/dev/null
 
