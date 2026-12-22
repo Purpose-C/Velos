@@ -19,13 +19,13 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
     /// 屏幕上 1 个像素对应原图多少像素的换算：原图像素 / 屏幕像素 = pixelRatio / (fitZoom × 放大倍数)
     private let pixelRatio: CGFloat
     /// 缩放时短暂显示的比例（100% = 原图 1 个像素对应屏幕 1 个像素）
-    private let zoomLabel = NSTextField(labelWithString: "")
+    private let zoomLabel = PillLabel(padding: NSSize(width: 11, height: 4))
     private var zoomLabelTask: Task<Void, Never>?
     private let toolbar = AnnotationToolbar()
     private let annotator: AnnotationController
 
     private static let padding: CGFloat = 16
-    /// 图片四周露出的暖色「桌面」宽度：一眼看清图片的边界
+    /// 图片四周露出的「桌面」宽度：一眼看清图片的边界
     static let margin: CGFloat = 30
 
     /// 没点完成、保存、钉图就关掉了窗口（Esc、关闭按钮）
@@ -50,7 +50,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         // 显示大小：不超过窗口要开在的那块屏幕的可见区域（扣掉工具栏和边距）
         let screen = NSScreen.forNewWindow
         let visible = screen.visibleFrame
-        let toolbarArea = AnnotationToolbar.mainBarHeight * 2 + 6 + Self.padding
+        let toolbarArea = GlassPanel.barHeight * 2 + 6 + Self.padding
         let scrollerWidth = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
         let maxSize = CGSize(width: visible.width * 0.9 - Self.margin * 2 - scrollerWidth,
                              height: visible.height * 0.9 - toolbarArea - Self.margin * 2 - scrollerWidth - 28)
@@ -95,7 +95,8 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
 
         window.title = "编辑截图"
         window.allowFullScreen()
-        // 暖色风格：标题栏和窗口底色都是暖色的「桌面」，图片像一张纸放在上面
+        // 标题栏和窗口底色都是深灰的「桌面」，图片像一张纸放在上面
+        window.appearance = .velos
         window.titlebarAppearsTransparent = true
         window.backgroundColor = EditorZoomView.deskColor
         window.identifier = .velosCapturable
@@ -113,12 +114,6 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         zoomView.maxFitMagnification = 1 / zoom
         zoomView.onZoom = { [weak self] in self?.showZoomLabel() }
         zoomView.onScaleChange = { [weak self] in self?.scaleChanged() }
-        zoomLabel.font = roundedFont(ofSize: 13, weight: .semibold, monospacedDigits: true)
-        zoomLabel.textColor = .white
-        zoomLabel.alignment = .center
-        zoomLabel.wantsLayer = true
-        zoomLabel.layer?.backgroundColor = NSColor(srgbRed: 0.18, green: 0.13, blue: 0.10, alpha: 0.8).cgColor
-        zoomLabel.layer?.cornerRadius = 11
         zoomLabel.alphaValue = 0
         content.addSubview(zoomLabel)
         content.addSubview(toolbar)
@@ -184,11 +179,9 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
 
     /// 在图片上方中间显示比例，1.2 秒后淡出
     private func showZoomLabel() {
-        zoomLabel.stringValue = "\(zoomPercent)%"
-        let size = CGSize(width: max(64, zoomLabel.fittingSize.width + 22), height: 22)
-        let frame = zoomView.frame
-        zoomLabel.frame = CGRect(x: (frame.midX - size.width / 2).rounded(), y: frame.maxY - size.height - 10,
-                                 width: size.width, height: size.height)
+        zoomLabel.setText("\(zoomPercent)%")
+        let size = zoomLabel.frame.size, frame = zoomView.frame
+        zoomLabel.setFrameOrigin(CGPoint(x: (frame.midX - size.width / 2).rounded(), y: frame.maxY - size.height - 10))
         zoomLabel.alphaValue = 1
         zoomLabelTask?.cancel()
         zoomLabelTask = Task { @MainActor [weak self] in

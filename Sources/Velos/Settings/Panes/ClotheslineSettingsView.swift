@@ -39,10 +39,10 @@ struct ClotheslineSettingsView: View {
         SettingsRow(title: title) {
             Text(how)
                 .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(Color.inkSecondary)
+                .foregroundStyle(Color.ink)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Color.warmTrack))
+                .background(Capsule().fill(Color.track))
         }
     }
 

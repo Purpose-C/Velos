@@ -368,12 +368,12 @@ enum DebugUITest {
                     check("长截图编辑窗口：按宽度原大小打开、只显示一部分", long.debugCanvas.frame.width == 300 && z.frame.height < 3000
                           && z.minMagnification < 1, "\(long.debugCanvas.frame) \(z.frame)")
                     check("长截图编辑窗口：从最上面看起", abs(visible.maxY - (3000 + AnnotationEditorWindowController.margin * 2)) < 1, "\(visible)")
-                    check("长截图编辑窗口：右边有暖色滚动条，下面没有", z.verticalScroller is WarmScroller
+                    check("长截图编辑窗口：右边有滚动条，下面没有", z.verticalScroller is DeskScroller
                           && z.hasVerticalScroller && z.verticalScroller?.isHidden == false && !z.hasHorizontalScroller,
                           "竖 \(z.hasVerticalScroller) 横 \(z.hasHorizontalScroller)")
                     let canvasInWindow = long.debugCanvas.convert(long.debugCanvas.bounds, to: nil)
                     let zoomInWindow = z.convert(z.bounds, to: nil)
-                    check("长截图编辑窗口：图片四周留出暖色边距（看得清边界）",
+                    check("长截图编辑窗口：图片四周留出边距（看得清边界）",
                           canvasInWindow.minX - zoomInWindow.minX >= AnnotationEditorWindowController.margin - 0.5,
                           "\(canvasInWindow) \(zoomInWindow)")
                     long.canvasMouseDown(at: CGPoint(x: 250, y: 2900))
@@ -1561,7 +1561,7 @@ enum DebugUITest {
             await captureComposite(around: onScreen.insetBy(dx: -24, dy: -24),
                                    to: dir.appendingPathComponent("10b-工具栏实际显示.png"))
         }
-        // 录制选项条与麦克风下拉菜单：放在合成画面上看外观（磨砂虚化的是合成画面，不涉及真实屏幕）
+        // 录制选项条与麦克风下拉菜单：放在合成画面上看外观（玻璃透出来的是合成画面，不涉及真实屏幕）
         if let host = bar.superview, let window = host.window {
             let optionsBar = RecordingOptionsBar(blending: .withinWindow)
             optionsBar.setFrameOrigin(CGPoint(x: 700, y: 260))
@@ -1570,7 +1570,7 @@ enum DebugUITest {
             try? await Task.sleep(for: .milliseconds(300))
             var area = optionsBar.frame
             if let menuFrame = optionsBar.debugMenuFrame { area = area.union(menuFrame) }
-            check("麦克风下拉菜单为自绘的温暖磨砂风格菜单", optionsBar.debugMenuFrame != nil)
+            check("麦克风下拉菜单是自绘的玻璃菜单", optionsBar.debugMenuFrame != nil)
             await captureComposite(around: window.convertToScreen(host.convert(area.insetBy(dx: -24, dy: -24), to: nil)),
                                    to: dir.appendingPathComponent("10c-录制选项条与菜单实际显示.png"))
             optionsBar.removeFromSuperview()
@@ -2136,7 +2136,7 @@ enum DebugRecordingTest {
 
     private static var snapshotDirectory: URL?
 
-    /// 把 Velos 自己的视图画成 PNG 检查布局（离屏绘制：磨砂只画出暖色底，不包含后面的屏幕画面）
+    /// 把 Velos 自己的视图画成 PNG 检查布局（离屏绘制：画不出玻璃，只有垫在下面的颜色，不包含后面的屏幕画面）
     private static func snapshot(_ view: NSView?, _ name: String) {
         guard let dir = snapshotDirectory else { return }
         DebugSnapshots.renderOverlay(view, to: dir.appendingPathComponent(name))

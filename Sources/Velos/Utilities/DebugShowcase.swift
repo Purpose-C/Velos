@@ -6,7 +6,7 @@ import VelosOCRKit
 /// README 用的界面截图（只编进 debug 版本）。
 /// - 背景是 Velos 自己画的演示桌面（渐变壁纸 + 几个示意窗口），不读取真实屏幕
 /// - 只截取 Velos 自己的窗口（SCContentFilter 的 including 方式），其他 App、通知等不可能出现在图里
-/// - 截图界面沿用自测的「合成冻屏」；录屏界面、缩略图、倒计时下面垫一层演示桌面窗口，磨砂虚化的也只是演示桌面
+/// - 截图界面沿用自测的「合成冻屏」；录屏界面、缩略图、倒计时下面垫一层演示桌面窗口，玻璃透出来的也只是演示桌面
 /// 用法：open --env VELOS_SHOWCASE=/输出目录 build/Velos.app（运行约 30 秒，结束后自动退出）
 @MainActor
 enum DebugShowcase {
@@ -228,7 +228,7 @@ enum DebugShowcase {
 
     private static var verifyLog: [String] = []
 
-    /// 演示桌面窗口垫底的画面：「只截 Velos 窗口」时磨砂效果可能与屏幕上不完全一样，
+    /// 演示桌面窗口垫底的画面：「只截 Velos 窗口」时玻璃效果可能与屏幕上不完全一样，
     /// 所以再截一张屏幕上的真实合成画面，与前者逐像素比较——
     /// 任何像素相差都不超过 40（说明没有其他 App、通知等内容混进来）才采用真实画面，否则用只含 Velos 窗口的那张
     private static func captureVerified(_ globalRect: CGRect, on screen: NSScreen, name: String, dir: URL) async {
@@ -297,8 +297,8 @@ enum DebugShowcase {
 
     // MARK: - 设置窗口实拍
 
-    /// 只拍设置窗口（用 ScreenCaptureKit 拍 Velos 自己的窗口，能看到真实的毛玻璃和模糊效果）。
-    /// 窗口后面垫一张合成的演示桌面，毛玻璃透出来的只有它，不会拍到真实屏幕内容。
+    /// 只拍设置窗口（用 ScreenCaptureKit 拍 Velos 自己的窗口，能看到真实的玻璃效果）。
+    /// 窗口后面垫一张合成的演示桌面，玻璃透出来的只有它，不会拍到真实屏幕内容。
     /// 用法：open --env VELOS_SETTINGS_SHOTS=/输出目录 build/Velos.app（设置窗口固定是深色）
     static func runSettingsShotsIfRequested() {
         guard let path = ProcessInfo.processInfo.environment["VELOS_SETTINGS_SHOTS"] else { return }
@@ -346,7 +346,7 @@ enum DebugShowcase {
         guard let dir = outputDir else { return }
         ScreenshotOutput.dryRun = true
         ScreenshotOutput.dryRunDirectory = dir.appendingPathComponent("output", isDirectory: true)
-        NSApp.appearance = NSAppearance(named: .aqua)   // 统一用浅色外观
+        NSApp.appearance = NSAppearance(named: .aqua)   // 晾衣绳跟随系统的深浅，拍的时候统一用浅色
         // 录制选项条上展示「声音、麦克风、指针都打开」的样子，拍完恢复原来的设置
         let prefs = Preferences.shared
         let saved = (prefs.recordSystemAudio, prefs.recordMicrophone, prefs.recordingShowsCursor)

@@ -116,7 +116,7 @@ struct CountdownNumberView: View {
             if let value = model.value {
                 Text("\(value)")
                     .font(.system(size: 128, weight: .heavy, design: .rounded))
-                    .foregroundStyle(LinearGradient(colors: [Color(nsColor: WarmPalette.accent), Color(nsColor: WarmPalette.hot)],
+                    .foregroundStyle(LinearGradient(colors: [Color(nsColor: Palette.accent), Color(nsColor: Palette.hot)],
                                                     startPoint: .top, endPoint: .bottom))
                     .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
                     .id(value)

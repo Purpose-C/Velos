@@ -482,10 +482,7 @@ final class PinView: NSView {
     // MARK: - 提示（缩放比例 / 透明度）
 
     private func showIndicator(_ text: String) {
-        indicator.setText(NSAttributedString(string: text, attributes: [
-            .font: roundedFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: indicator.ink,
-        ]))
+        indicator.setText(text)
         indicator.isHidden = false
         placeIndicator()
         indicatorTimer?.invalidate()

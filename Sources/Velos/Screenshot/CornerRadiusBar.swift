@@ -6,7 +6,7 @@ import AppKit
 final class CornerRadiusBar: NSView {
     var onChange: ((CGFloat) -> Void)?
 
-    private let panel = FrostedPanel(blending: .withinWindow, shadowRadius: 8)
+    private let panel = GlassPanel(blending: .withinWindow)
     private let slider = SizeSlider(frame: .zero)
 
     /// 圆角最大多少点

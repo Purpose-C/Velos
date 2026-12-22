@@ -474,7 +474,7 @@ enum DebugFeatureTest {
         check("Enter 后出现 3 秒倒计时，红框已出现", manager.state == .countingDown && countdown.isVisible
               && countdown.debugNumber == "3" && manager.debugFrameWindow?.isVisible == true)
         check("倒计时数字在录制区域中央", abs(countdown.frame.midX - region.midX) < 1 && abs(countdown.frame.midY - region.midY) < 1)
-        // 布局图（离屏绘制：磨砂只画出暖色底，不包含后面的屏幕画面）
+        // 布局图（离屏绘制：画不出玻璃，不包含后面的屏幕画面）
         DebugSnapshots.renderOverlay(countdown.contentView, to: dir.appendingPathComponent("velos-倒计时.png"))
         try? await Task.sleep(for: .milliseconds(1000))
         check("1 秒后显示 2", countdown.debugNumber == "2", countdown.debugNumber)

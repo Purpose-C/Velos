@@ -1,34 +1,31 @@
 import AppKit
 import SwiftUI
 
-/// 自己画的图标（系统图标里没有合适的）。都是模板图：颜色由按钮决定（平时墨色，选中时白色），和系统图标一致
+/// 自己画的图标（系统图标里没有合适的）。都是模板图：颜色由按钮决定，和系统图标一致
 enum VelosIcons {
     /// 长截图：上面一个开口的框（一整页），下面一把剪刀（剪下来）
-    static let longCapture: NSImage = {
-        let image = NSImage(size: CGSize(width: 18, height: 18), flipped: true) { _ in
-            drawLongCapture()
-            return true
-        }
-        image.isTemplate = true
-        image.accessibilityDescription = "长截图"
-        return image
-    }()
+    static let longCapture = template("长截图", side: 18, draw: drawLongCapture)
 
     /// 晾衣绳：一根微微下垂的绳子，上面用两个夹子夹着一件 T 恤
-    static let clothesline: NSImage = {
-        let image = NSImage(size: CGSize(width: 18, height: 18), flipped: true) { _ in
-            drawClothesline()
+    static func clothesline(side: CGFloat) -> NSImage { template("晾衣绳", side: side, draw: drawClothesline) }
+
+    /// 图形都按 18 × 18 的坐标写，直接画在要显示的大小里（不是画好再拉伸），边缘始终清楚
+    private static func template(_ description: String, side: CGFloat, draw: @escaping () -> Void) -> NSImage {
+        let image = NSImage(size: CGSize(width: side, height: side), flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.scaleBy(x: side / 18, y: side / 18)
+            draw()
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "晾衣绳"
+        image.accessibilityDescription = description
         return image
-    }()
+    }
 
     /// 在 18 × 18 的坐标里画（y 轴向下）。线条图，和系统的线条图标一样轻：
     /// 一根往下垂的绳子，中间挂一件 T 恤（只画轮廓），两个肩膀各一个实心的小夹子
-    static func drawClothesline(color: NSColor = .black) {
-        color.set()
+    private static func drawClothesline() {
+        NSColor.black.set()
         let rope = NSBezierPath()
         rope.lineWidth = 1.1
         rope.lineCapStyle = .round
@@ -61,41 +58,9 @@ enum VelosIcons {
         }
     }
 
-    /// 自己画的图标的名字：设置里图标和系统图标用同一个字符串表示，见 Glyph
-    static func named(_ name: String) -> NSImage? {
-        switch name {
-        case Glyph.clothesline: clothesline
-        case Glyph.longCapture: longCapture
-        default: nil
-        }
-    }
-
-    /// 按要显示的大小（点）现画一张：直接画在那么大的格子里，不是把 18 点的图拉伸过去，所以边缘始终清楚
-    static func named(_ name: String, side: CGFloat) -> NSImage? {
-        let draw: (() -> Void)? = switch name {
-        case Glyph.clothesline: { drawClothesline() }
-        case Glyph.longCapture: { drawLongCapture() }
-        default: nil
-        }
-        guard let draw else { return nil }
-        let key = "\(name)@\(side)"
-        if let cached = sized[key] { return cached }
-        let image = NSImage(size: CGSize(width: side, height: side), flipped: true) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.scaleBy(x: side / 18, y: side / 18)   // 图形按 18 × 18 的坐标写，放大到要的大小再画
-            draw()
-            return true
-        }
-        image.isTemplate = true
-        sized[key] = image
-        return image
-    }
-
-    private static var sized: [String: NSImage] = [:]
-
     /// 在 18 × 18 的坐标里画（y 轴向下）
-    static func drawLongCapture(color: NSColor = .black) {
-        color.setStroke()
+    private static func drawLongCapture() {
+        NSColor.black.setStroke()
         let frame = NSBezierPath()
         frame.lineWidth = 1.5
         frame.lineCapStyle = .round
@@ -126,42 +91,21 @@ enum VelosIcons {
     }
 }
 
-/// 图标：系统图标（SF Symbols）的名字，或 Velos 自己画的图标（名字以 velos. 开头）
+/// 设置栏目的图标：系统图标（SF Symbols）的名字，或自己画的晾衣绳
 struct Glyph: View {
     static let clothesline = "velos.clothesline"
-    static let longCapture = "velos.longCapture"
 
     let name: String
     /// 和系统图标的字号一样大
-    var size: CGFloat = 13
-    var weight: Font.Weight = .medium
-    /// 用线条版（gearshape.fill → gearshape）；彩色小方块上的白图标用实心版
-    var outline = true
-
-    init(_ name: String, size: CGFloat = 13, weight: Font.Weight = .medium, outline: Bool = true) {
-        self.name = name
-        self.size = size
-        self.weight = weight
-        self.outline = outline
-    }
+    let size: CGFloat
 
     var body: some View {
-        // 自己画的图标按显示的大小现画（取整到整点，边缘对齐像素），不拉伸
-        let side = (size * 1.35).rounded()
-        if let image = VelosIcons.named(name, side: side) {
-            Image(nsImage: image)
-                .renderingMode(.template)
-                .frame(width: side, height: side)
+        if name == Self.clothesline {
+            // 取整到整点，边缘对齐像素
+            Image(nsImage: VelosIcons.clothesline(side: (size * 1.35).rounded())).renderingMode(.template)
         } else {
-            Image(systemName: outline ? Self.outline(name) : name).font(.system(size: size, weight: weight))
+            Image(systemName: name).font(.system(size: size, weight: .medium))
         }
-    }
-
-    /// 轻一点：有线条版的系统图标就用线条版（gearshape.fill → gearshape）
-    static func outline(_ name: String) -> String {
-        guard name.hasSuffix(".fill") else { return name }
-        let base = String(name.dropLast(5))
-        return NSImage(systemSymbolName: base, accessibilityDescription: nil) != nil ? base : name
     }
 }
 
@@ -234,6 +178,8 @@ struct VelosWordmark: View {
         return dots
     }()
 
+    private static let margin: CGFloat = 14
+
     private var word: some View {
         Text("Velos")
             .font(.system(size: fontSize, weight: .heavy, design: .rounded))
@@ -264,7 +210,10 @@ struct VelosWordmark: View {
                         Rectangle().fill(line).frame(width: geo.size.width + 16, height: 1.2)
                             .position(x: geo.size.width / 2, y: y)
                     }
-                    Canvas { context, size in
+                    // 画布比字大一圈：散到字外面的光点不会被切掉
+                    Canvas { context, canvas in
+                        context.translateBy(x: Self.margin, y: Self.margin)
+                        let size = CGSize(width: canvas.width - Self.margin * 2, height: canvas.height - Self.margin * 2)
                         for dot in Self.dots {
                             let center = CGPoint(x: dot.x * size.width, y: dot.y * size.height)
                             let color = dot.white ? Self.hex(0xFFFFFF, dot.alpha) : Self.hex(0xF58A5E, dot.alpha)

@@ -49,9 +49,9 @@ import Testing
         }
         zoom.setFrameSize(CGSize(width: 660, height: 460))
         #expect(zoom.magnification == 1)
-        // 手动放大后滚动条回来（还是暖色的那种），缩到最小又拿掉
+        // 手动放大后滚动条回来（还是自己画的那种），缩到最小又拿掉
         zoom.zoom(by: 2)
-        #expect(zoom.verticalScroller is WarmScroller && zoom.horizontalScroller is WarmScroller)
+        #expect(zoom.verticalScroller is DeskScroller && zoom.horizontalScroller is DeskScroller)
         #expect(zoom.contentView.frame.width < 650 && zoom.contentView.frame.height < 450)
         zoom.zoom(by: 0.1)
         #expect(zoom.contentView.frame.size == CGSize(width: 660, height: 460))

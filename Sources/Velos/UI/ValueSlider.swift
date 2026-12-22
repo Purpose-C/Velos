@@ -1,7 +1,7 @@
 import AppKit
 
-/// 数值拉条（温暖磨砂风格）：[名称] ——●—— 数值。拖动、点按或在上面滚动都能改；按 step 取整
-class ValueSlider: WarmControl {
+/// 数值拉条：[名称] ——●—— 数值。拖动、点按或在上面滚动都能改；按 step 取整
+class ValueSlider: PanelControl {
     var onChange: ((CGFloat) -> Void)?
     var value: CGFloat = 1 { didSet { needsDisplay = true } }
     var minimum: CGFloat = 0 { didSet { needsDisplay = true } }
@@ -58,29 +58,28 @@ class ValueSlider: WarmControl {
     private func attributed(_ text: String) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
             .font: roundedFont(ofSize: 12, weight: .semibold, monospacedDigits: true),
-            .foregroundColor: palette.ink,
+            .foregroundColor: Palette.ink,
         ])
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let palette = self.palette
         let track = self.track
         if let title {
             let label = attributed(title)
             label.draw(at: CGPoint(x: 8, y: bounds.midY - label.size().height / 2))
         }
-        palette.ink.withAlphaComponent(0.15).setFill()
+        Palette.separator.setFill()
         NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
         let fraction = maximum > minimum ? (min(max(value, minimum), maximum) - minimum) / (maximum - minimum) : 0
         let knobX = track.minX + fraction * track.width
-        WarmPalette.accent.setFill()
+        Palette.accent.setFill()
         NSBezierPath(roundedRect: CGRect(x: track.minX, y: track.minY, width: knobX - track.minX, height: track.height),
                      xRadius: 2, yRadius: 2).fill()
         // 白点不做动效：鼠标放上去只换指针（左右小三角）
         let knob = CGRect(x: knobX - 7, y: bounds.midY - 7, width: 14, height: 14)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
-        shadow.shadowColor = WarmPalette.shadow.withAlphaComponent(0.3)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
         shadow.shadowBlurRadius = 2
         shadow.shadowOffset = CGSize(width: 0, height: -1)
         shadow.set()

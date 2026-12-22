@@ -26,12 +26,8 @@ final class EditorZoomView: NSScrollView {
         }
     }
 
-    /// 图片下面的「桌面」：浅色模式是浅灰，深色模式是深灰，和图片明显区分开
-    static let deskColor = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.16, green: 0.13, blue: 0.11, alpha: 1)
-            : NSColor(srgbRed: 0.91, green: 0.86, blue: 0.80, alpha: 1)
-    }
+    /// 图片下面的「桌面」：中性的深灰，不影响看图片的颜色
+    static let deskColor = NSColor(white: 0.14, alpha: 1)
 
     /// - Parameter canvas: 图片画布；外面包一层四周留边距的「桌面」，缩小到比窗口还小时居中
     init(frame: CGRect, canvas: NSView, maxMagnification: CGFloat) {
@@ -42,9 +38,9 @@ final class EditorZoomView: NSScrollView {
         backgroundColor = Self.deskColor
         contentView.drawsBackground = true
         contentView.backgroundColor = Self.deskColor
-        // 长截图一直显示滚动条（竖着长的在右边、横着长的在下面），暖色圆角滑块；用不着的见 updateScrollers
-        verticalScroller = WarmScroller()
-        horizontalScroller = WarmScroller()
+        // 长截图一直显示滚动条（竖着长的在右边、横着长的在下面），圆角滑块；用不着的见 updateScrollers
+        verticalScroller = DeskScroller()
+        horizontalScroller = DeskScroller()
         autohidesScrollers = true
         scrollerStyle = .legacy
         allowsMagnification = true
@@ -110,7 +106,7 @@ final class EditorZoomView: NSScrollView {
         reflectScrolledClipView(contentView)
     }
 
-    /// 系统「显示滚动条」的设置变了也保持常显的暖色滚动条
+    /// 系统「显示滚动条」的设置变了也保持常显的滚动条
     override var scrollerStyle: NSScroller.Style {
         get { .legacy }
         set { super.scrollerStyle = .legacy }
@@ -184,7 +180,7 @@ final class EditorCanvasView: NSView {
         super.init(frame: CGRect(origin: .zero, size: displaySize))
         setBoundsSize(imageSize)
         wantsLayer = true
-        // 不铺底色：切了圆角的截图四角透明，透出下面编辑界面的暖色背景（铺黑色的话四角是黑的）
+        // 不铺底色：切了圆角的截图四角透明，透出下面编辑界面的背景（铺黑色的话四角是黑的）
         layer?.backgroundColor = nil
         imageLayer.frame = CGRect(origin: .zero, size: imageSize)
         imageLayer.contents = image
@@ -274,17 +270,17 @@ final class CenteringClipView: NSClipView {
     }
 }
 
-/// 暖色滚动条：透明的轨道，杏色圆角滑块（鼠标放上去更明显）
-final class WarmScroller: NSScroller {
+/// 滚动条：没有轨道，只有一根圆角滑块（鼠标放上去更明显）
+final class DeskScroller: NSScroller {
     private var hovering = false { didSet { needsDisplay = true } }
 
     override class var isCompatibleWithOverlayScrollers: Bool { false }
-    /// 轨道透明，露出下面的暖色桌面
+    /// 轨道透明，露出下面的桌面
     override var isOpaque: Bool { false }
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
 
     override func draw(_ dirtyRect: NSRect) {
-        // 轨道涂成桌面色（系统的轨道是白色），只留杏色滑块
+        // 轨道涂成桌面色，只留滑块
         EditorZoomView.deskColor.setFill()
         dirtyRect.fill()
         drawKnob()
@@ -298,7 +294,7 @@ final class WarmScroller: NSScroller {
         let rect = vertical
             ? CGRect(x: knob.midX - thickness / 2, y: knob.minY + 3, width: thickness, height: knob.height - 6)
             : CGRect(x: knob.minX + 3, y: knob.midY - thickness / 2, width: knob.width - 6, height: thickness)
-        WarmPalette.accent.withAlphaComponent(hovering ? 0.95 : 0.7).setFill()
+        NSColor(white: 1, alpha: hovering ? 0.5 : 0.3).setFill()
         NSBezierPath(roundedRect: rect, xRadius: thickness / 2, yRadius: thickness / 2).fill()
     }
 

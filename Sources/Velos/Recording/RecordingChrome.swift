@@ -1,23 +1,22 @@
 import AppKit
 
-/// 录制中的浮动控制条（温暖磨砂风格）：红点 + 计时 | 暂停 / 继续、麦克风静音、停止。
+/// 录制中的浮动控制条（样子见 GlassStyle）：[红点 计时 | 暂停 / 继续 麦克风静音] [停止]。
 /// - 默认放在录制区域下方（就是选区阶段选项条的位置），放不下就放上方，全屏录制放在屏幕底部
 /// - 可以拖到任何地方
 /// - 不会成为焦点窗口：点它不会打断正在使用的 App
 /// - 属于 Velos 的窗口，不会被录进视频
 @MainActor
 final class RecordingControlBar: ScreenPanel {
-    /// 磨砂面板周围留出画投影的空间：要比投影的范围大，否则投影被窗口边缘截断，会看到一圈淡淡的方框
+    /// 玻璃周围留出画投影的空间：要比投影的范围大，否则投影被窗口边缘截断，会看到一圈淡淡的方框
     private static let shadowInset: CGFloat = 40
-    private static let height: CGFloat = 44
 
     private weak var manager: RecordingManager?
-    private let bar = FrostedPanel(blending: .behindWindow)
+    private let bar = GlassPanel(blending: .behindWindow)
     private let dot = NSView()
     private let timeLabel = NSTextField(labelWithString: "00:00")
     /// 熄屏、锁屏时自动暂停的说明（「屏幕熄灭时自动暂停了」）；没有时隐藏
     private let noteLabel = NSTextField(labelWithString: "")
-    private let separator = WarmSeparator()
+    private let separator = PanelSeparator()
     private let pauseButton = ToolbarButton(symbol: "pause.fill", help: "暂停")
     private let microphoneButton = ToolbarButton(symbol: "mic.fill", help: "麦克风静音")
     private let stopButton: PillButton
@@ -25,7 +24,7 @@ final class RecordingControlBar: ScreenPanel {
 
     init(manager: RecordingManager) {
         self.manager = manager
-        stopButton = PillButton(title: "停止", symbol: "stop.fill", color: WarmPalette.hot,
+        stopButton = PillButton(title: "停止", symbol: "stop.fill", color: Palette.hot,
                                 help: "停止录制（\(CaptureCoordinator.shared.recordingHotkey.displayString)）")
         super.init()
         let root = DragArea()
@@ -64,14 +63,14 @@ final class RecordingControlBar: ScreenPanel {
     func refresh() {
         guard let manager else { return }
         let paused = manager.isPaused
-        dot.layer?.backgroundColor = (paused ? WarmPalette.accent : OverlayAccent.recording).cgColor
+        dot.layer?.backgroundColor = (paused ? Palette.accent : OverlayAccent.recording).cgColor
         pauseButton.setSymbol(paused ? "play.fill" : "pause.fill")
         pauseButton.toolTip = paused ? "继续录制" : "暂停录制"
         let note = manager.autoPauseNote
         if noteLabel.stringValue != (note ?? "") || noteLabel.isHidden != (note == nil) {
             noteLabel.stringValue = note ?? ""
             noteLabel.isHidden = note == nil
-            noteLabel.textColor = WarmPalette(for: bar).secondaryInk
+            noteLabel.textColor = Palette.secondaryInk
             relayout()
         }
 
@@ -92,8 +91,7 @@ final class RecordingControlBar: ScreenPanel {
     private func refreshTime() {
         guard let manager else { return }
         let text = DurationFormat.clock(manager.elapsed)
-        let palette = WarmPalette(for: bar)
-        timeLabel.textColor = manager.isPaused ? WarmPalette.accent : palette.ink
+        timeLabel.textColor = manager.isPaused ? Palette.accentInk : Palette.ink
         if timeLabel.stringValue != text {
             let lengthChanged = timeLabel.stringValue.count != text.count
             timeLabel.stringValue = text
@@ -104,8 +102,7 @@ final class RecordingControlBar: ScreenPanel {
     // MARK: - 布局
 
     private func relayout() {
-        let h = Self.height
-        let button: CGFloat = 32
+        let h = GlassPanel.barHeight, button = GlassPanel.controlHeight
         var x: CGFloat = 16
         dot.frame = CGRect(x: x, y: (h - 8) / 2, width: 8, height: 8)
         x += 8 + 8
@@ -125,10 +122,11 @@ final class RecordingControlBar: ScreenPanel {
             microphoneButton.frame = CGRect(x: x, y: (h - button) / 2, width: button, height: button)
             x += button + 2
         }
-        x += 4
-        let stopWidth = stopButton.fittingWidth
-        stopButton.frame = CGRect(x: x, y: (h - 30) / 2, width: stopWidth, height: 30)
-        x += stopWidth + 7
+        x += GlassPanel.padding - 2
+        bar.pieces = [CGRect(x: 0, y: 0, width: x, height: h)]
+        // 「停止」自己是一块
+        stopButton.frame = CGRect(x: x + GlassPanel.gap, y: 0, width: stopButton.fittingWidth, height: h)
+        x = stopButton.frame.maxX
 
         // 保持左下角位置不变，只改宽度；变宽后右边超出屏幕的话往左挪（例如多出自动暂停的说明）
         let inset = Self.shadowInset
@@ -175,12 +173,12 @@ private final class DragArea: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    /// 点在按钮上交给按钮；其他地方（磨砂底板、计时文字）都由这里接管，用来拖动
+    /// 点在按钮上交给按钮；其他地方（玻璃、计时文字）都由这里接管，用来拖动
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         var view: NSView? = hit
         while let current = view, current !== self {
-            if current is WarmControl { return hit }
+            if current is PanelControl { return hit }
             view = current.superview
         }
         return self
@@ -239,7 +237,7 @@ final class RecordingFrameWindow: ScreenPanel {
     private func updateStyle() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        shape.strokeColor = (isPaused ? WarmPalette.accent : OverlayAccent.recording).cgColor
+        shape.strokeColor = (isPaused ? Palette.accent : OverlayAccent.recording).cgColor
         shape.lineDashPattern = isPaused ? [7, 5] : nil
         CATransaction.commit()
     }

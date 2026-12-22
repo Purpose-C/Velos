@@ -165,10 +165,7 @@ final class OverlayView: NSView {
         let text = "\(Int(pixelSize.width.rounded())) × \(Int(pixelSize.height.rounded()))"
         if text != sizeLabelText {
             sizeLabelText = text
-            sizeLabel.setText(NSAttributedString(string: text, attributes: [
-                .font: roundedFont(ofSize: 12, weight: .semibold, monospacedDigits: true),
-                .foregroundColor: sizeLabel.ink,
-            ]))
+            sizeLabel.setText(text)
         }
         let size = sizeLabel.frame.size
         var origin = CGPoint(x: region.minX, y: region.maxY + 8)

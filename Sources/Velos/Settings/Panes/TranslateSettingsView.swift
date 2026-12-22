@@ -25,11 +25,13 @@ struct TranslateSettingsView: View {
             SettingsSection(title: "翻译") {
                 SettingsRow(title: "引擎") {
                     // 选的那家没有 Key 时实际用 Apple 翻译，这里也显示它
-                    Picker("", selection: Binding(get: { EngineRouting.preferred }, set: { prefs.defaultEngine = $0.rawValue })) {
-                        ForEach(engines.selectable) { Text($0.displayName).tag($0) }
+                    GlassPopup(title: EngineRouting.preferred.displayName) {
+                        Picker("", selection: Binding(get: { EngineRouting.preferred }, set: { prefs.defaultEngine = $0.rawValue })) {
+                            ForEach(engines.selectable) { Text($0.displayName).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
                     }
-                    .labelsHidden()
-                    .fixedSize()
                 }
                 SettingsRow(title: "译成") {
                     languagePicker($prefs.defaultTargetLanguage, empty: "自动")
@@ -49,13 +51,15 @@ struct TranslateSettingsView: View {
     }
 
     private func languagePicker(_ selection: Binding<String>, empty: String) -> some View {
-        Picker("", selection: selection) {
-            Text(empty).tag("")
-            Divider()
-            ForEach(Self.languages, id: \.self) { Text($0.displayName).tag($0.rawValue) }
+        GlassPopup(title: Self.languages.first { $0.rawValue == selection.wrappedValue }?.displayName ?? empty) {
+            Picker("", selection: selection) {
+                Text(empty).tag("")
+                Divider()
+                ForEach(Self.languages, id: \.self) { Text($0.displayName).tag($0.rawValue) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
         }
-        .labelsHidden()
-        .fixedSize()
     }
 }
 
@@ -149,32 +153,46 @@ private struct OnlineEngineRows: View {
     var body: some View {
         let engine = model.selected
         SettingsRow(title: "服务商") {
-            Picker("", selection: $model.selected) {
-                Section("翻译服务") {
-                    ForEach(Self.services) { Text(label($0)).tag($0) }
+            GlassPopup(title: engine.displayName) {
+                Picker("", selection: $model.selected) {
+                    Section("翻译服务") {
+                        ForEach(Self.services) { Text(label($0)).tag($0) }
+                    }
+                    Section("大模型") {
+                        ForEach(Self.models) { Text(label($0)).tag($0) }
+                    }
                 }
-                Section("大模型") {
-                    ForEach(Self.models) { Text(label($0)).tag($0) }
-                }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
-            .labelsHidden()
-            .fixedSize()
         }
         SwitchRow(title: "启用", isOn: Binding(get: { model.isEnabled(engine) }, set: { model.setEnabled(engine, $0) }))
         ForEach(engine.fields, id: \.key) { field in
             SettingsRow(title: field.label) {
                 let saved = model.isSavedInKeychain(engine, field.key)
                 HStack(spacing: 6) {
+                    let text = model.binding(engine, field.key)
                     Group {
                         if field.secret {
-                            SecureField(saved ? "已保存" : field.placeholder, text: model.binding(engine, field.key))
+                            SecureField(field.label, text: text, prompt: Text(""))
                         } else {
-                            TextField(saved ? "已保存" : field.placeholder, text: model.binding(engine, field.key))
+                            TextField(field.label, text: text, prompt: Text(""))
                         }
                     }
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .overlay(alignment: .leading) {
+                        // 不用系统的占位字：它在深色玻璃上太淡，也不让改颜色
+                        if text.wrappedValue.isEmpty {
+                            Text(saved ? "已保存" : field.placeholder)
+                                .foregroundStyle(Color.inkSecondary)
+                                .lineLimit(1)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .font(.system(size: 12))
-                    .frame(width: 210)
+                    .padding(.horizontal, 10)
+                    .frame(width: 210, height: 24)
+                    .background(Capsule().fill(Color.track))
                     if saved {
                         Button("清除") { model.clear(engine, field.key) }
                             .buttonStyle(CapsuleButtonStyle())
@@ -185,8 +203,8 @@ private struct OnlineEngineRows: View {
         SettingsRow(title: "测试", caption: model.testResults[engine].map { ($0.ok ? "✓ " : "⚠️ ") + $0.text }) {
             HStack(spacing: 10) {
                 if let url = engine.consoleURL {
-                    Link("申请 Key", destination: url)
-                        .font(.system(size: 12))
+                    Button("申请 Key") { NSWorkspace.shared.open(url) }
+                        .buttonStyle(CapsuleButtonStyle())
                 }
                 Button(model.testing.contains(engine) ? "测试中…" : "测试") { model.test(engine) }
                     .buttonStyle(CapsuleButtonStyle())
@@ -224,9 +242,10 @@ private struct LLMPromptEditor: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Color.ink)
                 .scrollContentBackground(.hidden)
+                .scrollIndicators(.never)
                 .frame(height: 96)
                 .padding(6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.warmTrack.opacity(0.6)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.track))
         }
         .padding(12)
     }

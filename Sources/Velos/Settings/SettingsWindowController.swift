@@ -26,18 +26,6 @@ enum SettingsTab: String, CaseIterable {
         case .hotkeys: "command"
         }
     }
-
-    /// 图标小方块的暖色（和 2.7 一样）
-    var tint: Color {
-        switch self {
-        case .general: .chipCocoa
-        case .screenshot: .chipSky
-        case .clothesline: .accent
-        case .recording: .hot
-        case .translate: .chipSage
-        case .hotkeys: .chipLavender
-        }
-    }
 }
 
 /// 当前选中的栏目、鼠标悬停的栏目（侧栏和内容共享）
@@ -47,7 +35,7 @@ final class SettingsSelection: ObservableObject {
     @Published var hovered: SettingsTab?
 }
 
-/// 设置窗口：温暖的奶油色磨砂（和图标、截图工具栏一套颜色）。左侧是栏目，选中块是杏色的液态玻璃、换栏目时流过去；右侧是对应的设置。
+/// 设置窗口：深色的系统玻璃（和截图工具栏一套）。左侧是栏目，右侧是对应的设置。
 /// 窗口大小固定，切换栏目时窗口不变（内容多的页面在右侧滚动），不会跳动。
 /// 窗口按需创建，关闭后整个控制器释放，不常驻内存。
 @MainActor
@@ -84,8 +72,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.allowFullScreen()
         window.backgroundColor = .clear
         window.isOpaque = false
-        // 设置窗口固定用浅色的奶油底（不跟随系统），其他窗口照常跟随系统
-        window.appearance = NSAppearance(named: .aqua)
+        window.appearance = .velos
 
         selection.tab = tab
         let root = SettingsRootView(selection: selection) { [weak self] tab in self?.select(tab) }
@@ -141,7 +128,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     #endif
 }
 
-/// 左侧栏目 + 右侧设置：整扇窗是一块磨砂，左边栏目、右边一组组半透明卡片
+/// 左侧栏目 + 右侧设置：整扇窗是一块深色玻璃，左边是栏目，右边是一组组半透明卡片
 private struct SettingsRootView: View {
     @ObservedObject var selection: SettingsSelection
     let onSelect: (SettingsTab) -> Void
@@ -150,13 +137,12 @@ private struct SettingsRootView: View {
         HStack(spacing: 0) {
             SettingsSidebar(selection: selection, onSelect: onSelect)
                 .frame(width: 180)
-            Rectangle().fill(Color.hairline).frame(width: 0.5)
             ScrollView {
                 page
                     .padding(.top, 26)   // 让出透明标题栏
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .background(OverlayScrollers())
             }
-            .scrollIndicators(.automatic)
             .id(selection.tab)   // 换栏目时从顶部开始
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -164,7 +150,7 @@ private struct SettingsRootView: View {
                minHeight: SettingsWindowController.size.height, maxHeight: .infinity)
         .fontDesign(.rounded)
         .tint(.accent)
-        .background(WarmWindowBackground())
+        .background(GlassWindowBackground())
         .ignoresSafeArea()
     }
 
@@ -180,7 +166,7 @@ private struct SettingsRootView: View {
     }
 }
 
-/// 左侧栏目：暖色图标小方块 + 名称；选中的是一块杏色的液态玻璃，换栏目时像液体一样流过去（和标注工具栏一样）
+/// 左侧栏目：图标 + 名称；选中的是一块暗的圆角块 + 杏色的图标和字，换栏目时滑过去（和标注工具栏一样）
 private struct SettingsSidebar: View {
     @ObservedObject var selection: SettingsSelection
     let onSelect: (SettingsTab) -> Void
@@ -193,7 +179,7 @@ private struct SettingsSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // 让出左上角的红绿灯
-            Spacer().frame(height: 46)
+            Spacer().frame(height: 38)
             // 字标：图标配色的渐变字 + 扫描线 + 光点
             VelosWordmark(fontSize: 28)
                 .padding(.leading, inset + 10)
@@ -202,8 +188,7 @@ private struct SettingsSidebar: View {
             let index = CGFloat(tabs.firstIndex(of: selection.tab) ?? 0)
             GeometryReader { proxy in
                 ZStack(alignment: .topLeading) {
-                    LiquidSelection(rect: CGRect(x: 0, y: index * rowHeight + 2, width: proxy.size.width, height: rowHeight - 4),
-                                    cornerRadius: 10)
+                    SelectionBlock(rect: CGRect(x: 0, y: index * rowHeight + 2, width: proxy.size.width, height: rowHeight - 4))
                     VStack(spacing: 0) {
                         ForEach(tabs, id: \.self) { tab in
                             row(tab)
@@ -217,24 +202,23 @@ private struct SettingsSidebar: View {
             Spacer()
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color.warmCard.opacity(0.45))
     }
 
     private func row(_ tab: SettingsTab) -> some View {
         let selected = tab == selection.tab
         return HStack(spacing: 10) {
-            IconChip(symbol: tab.symbol, tint: selected ? Color.white.opacity(0.25) : tab.tint, side: 24)
+            Glyph(name: tab.symbol, size: 14)
+                .frame(width: 20)
             Text(tab.title)
                 .font(.system(size: 13, weight: selected ? .semibold : .medium, design: .rounded))
-                .foregroundStyle(selected ? Color.white : Color.ink)
-                .animation(.easeOut(duration: 0.15), value: selected)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .foregroundStyle(selected ? Color.accentInk : Color.ink)
+        .padding(.horizontal, 10)
         .frame(height: rowHeight)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.warmTrack)
+            RoundedRectangle(cornerRadius: SlidingSelection.cornerRadius, style: .continuous)
+                .fill(Color.hover)
                 .padding(.vertical, 2)
                 .opacity(!selected && selection.hovered == tab ? 1 : 0)
         )

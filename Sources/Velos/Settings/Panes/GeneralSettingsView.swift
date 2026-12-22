@@ -75,7 +75,9 @@ struct GeneralSettingsView: View {
             Button("取消授权") { permissions.openSystemSettings(.microphone) }
                 .buttonStyle(CapsuleButtonStyle())
         case .restricted:
-            StatusBadge(ok: false, text: "受系统限制")
+            Text("受系统限制")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.hot)
         default:
             Button("授权", action: permissions.requestMicrophone)
                 .buttonStyle(CapsuleButtonStyle(prominent: true))

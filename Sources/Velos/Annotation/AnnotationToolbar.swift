@@ -1,8 +1,8 @@
 import AppKit
 
-/// 标注工具栏（温暖磨砂风格，见 WarmStyle）：
-/// 第一行：10 个标注工具 | 撤销 重做 | 钉图 保存 | 取消 [✓ 完成]
-/// 第二行（选了工具或选中了标注时出现）：6 种颜色 + 任意颜色 | 3 档粗细 / 字号 / 强度 | 不透明度
+/// 标注工具栏（样子见 GlassStyle），一组按钮一块玻璃：
+/// 第一行：[10 个标注工具] [撤销 重做] [长截图 钉图 保存] [取消] [✓ 完成]
+/// 第二行（选了工具或选中了标注时出现）：6 种颜色 + 任意颜色 | 粗细 / 字号 / 强度 | 不透明度
 final class AnnotationToolbar: NSView {
     enum Action {
         case undo, redo, pin, save, longCapture, cancel, done
@@ -13,21 +13,20 @@ final class AnnotationToolbar: NSView {
     var onChangeStyle: (((inout AnnotationStyle) -> Void) -> Void)?
     var onAction: ((Action) -> Void)?
 
-    private let mainBar: FrostedPanel
-    private let propertyBar: FrostedPanel
+    private let mainBar: GlassPanel
+    private let propertyBar: GlassPanel
     private var toolButtons: [AnnotationTool: ToolbarButton] = [:]
-    /// 选中工具的标记：macOS 26 起是会流动的液态玻璃，更早的系统是滑动的杏色块
-    private let nativeLens = NativeGlassLens()
-    private lazy var fallbackLens = SlidingSelection()
-    private var lensShown = false
+    /// 标出选中的工具，换工具时滑过去
+    private let selection = SlidingSelection()
+    private var selectionPlaced = false
     private var actionButtons: [Action: ToolbarButton] = [:]
-    private let doneButton = PillButton(title: "完成", symbol: "checkmark", color: WarmPalette.accent, help: "完成（Enter）")
+    private let doneButton = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "完成（Enter）")
     private var colorButtons: [SwatchButton] = []
     private let sizeSlider = SizeSlider()
     private let fillButton = ToolbarButton(symbol: "rectangle.fill", help: "实心")
-    private let propertySeparator = WarmSeparator()
+    private let propertySeparator = PanelSeparator()
     private let customColorButton = CustomColorButton()
-    private let opacitySeparator = WarmSeparator()
+    private let opacitySeparator = PanelSeparator()
     private let opacitySlider = OpacitySlider()
     private let blending: NSVisualEffectView.BlendingMode
     /// 截图界面有「长截图」按钮；重新编辑窗口没有
@@ -35,25 +34,21 @@ final class AnnotationToolbar: NSView {
     private var currentColor: NSColor = AnnotationPalette.colors[0]
     private(set) var colorPicker: ColorPickerView?
 
-    private static let buttonSize: CGFloat = 32
-    private static let spacing: CGFloat = 2
-    private static let padding: CGFloat = 5
-    private static let gap: CGFloat = 8
+    private static let buttonSize = GlassPanel.controlHeight
+    private static let spacing = GlassPanel.spacing
+    private static let padding = GlassPanel.padding
 
     #if DEBUG
     /// 自测：长截图按钮是否可用；没有这个按钮时为 nil
     var debugLongCaptureEnabled: Bool? { actionButtons[.longCapture]?.isEnabled }
     #endif
 
-    /// 主栏的高度（定位时用）
-    static var mainBarHeight: CGFloat { buttonSize + padding * 2 }
-
     /// - Parameters:
     ///   - blending: 截图界面 .withinWindow（虚化冻结画面）；编辑窗口同样
     ///   - showsLongCapture: 显示「长截图」按钮（只在截图界面）
     init(blending: NSVisualEffectView.BlendingMode = .withinWindow, showsLongCapture: Bool = false) {
-        mainBar = FrostedPanel(blending: blending)
-        propertyBar = FrostedPanel(blending: blending)
+        mainBar = GlassPanel(blending: blending)
+        propertyBar = GlassPanel(blending: blending)
         self.blending = blending
         self.showsLongCapture = showsLongCapture
         super.init(frame: .zero)
@@ -77,19 +72,8 @@ final class AnnotationToolbar: NSView {
     // MARK: - 构建
 
     private func buildMainBar() {
-        var x = Self.padding + 2
-        func add(_ view: NSView, width: CGFloat) {
-            view.frame = CGRect(x: x, y: Self.padding, width: width, height: Self.buttonSize)
-            mainBar.addSubview(view)
-            x += width + Self.spacing
-        }
-        func separator() {
-            let line = WarmSeparator(frame: CGRect(x: x + 5, y: Self.padding + 8, width: 1.5, height: Self.buttonSize - 16))
-            mainBar.addSubview(line)
-            x += 13
-        }
-
-        for tool in AnnotationTool.allCases {
+        mainBar.addSubview(selection)
+        addGroup(AnnotationTool.allCases.map { tool in
             let button = ToolbarButton(symbol: tool.symbol, help: tool.title)
             // 弱引用 button：按钮持有这个闭包，闭包再强引用按钮就成了循环引用，
             // 每次截图后工具栏的按钮（连同图标、图层）都释放不掉，用得越多内存越高
@@ -98,39 +82,35 @@ final class AnnotationToolbar: NSView {
                 // 再点一次当前工具：取消选择（回到调整选区）
                 self.onSelectTool?(button.isSelected ? nil : tool)
             }
-            button.drawsOwnSelection = false
+            button.drawsSelection = false
             toolButtons[tool] = button
-            add(button, width: Self.buttonSize)
-            if toolButtons.count == 1 {
-                // 透镜放在工具按钮下面
-                mainBar.addSubview(nativeLens?.view ?? fallbackLens.view, positioned: .below, relativeTo: button)
-            }
-        }
-        separator()
-        addAction(.undo, symbol: "arrow.uturn.backward", help: "撤销（⌘Z）", add: add)
-        addAction(.redo, symbol: "arrow.uturn.forward", help: "重做（⌘⇧Z）", add: add)
-        separator()
+            return button
+        })
+        addGroup([actionButton(.undo, symbol: "arrow.uturn.backward", help: "撤销（⌘Z）"),
+                  actionButton(.redo, symbol: "arrow.uturn.forward", help: "重做（⌘⇧Z）")])
         // 长截图放在钉图、下载的左边
+        var output = [actionButton(.pin, symbol: "pin", help: "钉在屏幕上"),
+                      actionButton(.save, symbol: "square.and.arrow.down", help: "保存到文件（⌘S）")]
         if showsLongCapture {
-            addAction(.longCapture, symbol: "scissors", help: "长截图：滚动页面，截取超出屏幕的内容", add: add)
-            actionButtons[.longCapture]?.setImage(VelosIcons.longCapture)
+            let button = actionButton(.longCapture, symbol: "scissors", help: "长截图：滚动页面，截取超出屏幕的内容")
+            button.setImage(VelosIcons.longCapture)
+            output.insert(button, at: 0)
         }
-        addAction(.pin, symbol: "pin", help: "钉在屏幕上", add: add)
-        addAction(.save, symbol: "square.and.arrow.down", help: "保存到文件（⌘S）", add: add)
-        separator()
-        addAction(.cancel, symbol: "xmark", help: "取消（Esc）", add: add)
+        addGroup(output)
+        addGroup([actionButton(.cancel, symbol: "xmark", help: "取消（Esc）")])
         doneButton.action = { [weak self] in self?.onAction?(.done) }
-        add(doneButton, width: doneButton.fittingWidth)
-
-        mainBar.frame = CGRect(x: 0, y: 0, width: x - Self.spacing + Self.padding + 2, height: Self.mainBarHeight)
-        nativeLens?.setSlots(AnnotationTool.allCases.compactMap { toolButtons[$0]?.frame }, in: mainBar.bounds)
+        mainBar.addButton(doneButton)
     }
 
-    private func addAction(_ action: Action, symbol: String, help: String, add: (NSView, CGFloat) -> Void) {
+    private func addGroup(_ buttons: [ToolbarButton]) {
+        mainBar.addGroup(buttons.map { ($0, Self.buttonSize) })
+    }
+
+    private func actionButton(_ action: Action, symbol: String, help: String) -> ToolbarButton {
         let button = ToolbarButton(symbol: symbol, help: help)
         button.action = { [weak self] in self?.onAction?(action) }
         actionButtons[action] = button
-        add(button, Self.buttonSize)
+        return button
     }
 
     private func buildPropertyBar() {
@@ -198,13 +178,9 @@ final class AnnotationToolbar: NSView {
     func update(tool: AnnotationTool?, style: AnnotationStyle, canUndo: Bool, canRedo: Bool,
                 selectionTool: AnnotationTool? = nil, canLongCapture: Bool = true) {
         for (t, button) in toolButtons { button.isSelected = t == tool }
-        // 透镜流到选中的工具上（第一次刷新时直接放好，不播动画）
-        if let nativeLens {
-            nativeLens.select(tool.flatMap { AnnotationTool.allCases.firstIndex(of: $0) }, animated: lensShown)
-        } else {
-            fallbackLens.move(to: tool.flatMap { toolButtons[$0]?.frame }, animated: lensShown)
-        }
-        lensShown = true
+        // 第一次刷新时直接放好，不播动画
+        selection.move(to: tool.flatMap { toolButtons[$0]?.frame }, animated: selectionPlaced)
+        selectionPlaced = true
         if let longCapture = actionButtons[.longCapture] {
             longCapture.isEnabled = canLongCapture
             longCapture.toolTip = canLongCapture ? "长截图：滚动页面，截取超出屏幕的内容"
@@ -265,7 +241,7 @@ final class AnnotationToolbar: NSView {
             opacitySlider.frame = CGRect(x: x, y: Self.padding, width: OpacitySlider.width, height: Self.buttonSize)
             x += OpacitySlider.width + Self.spacing
         }
-        propertyBar.frame.size = CGSize(width: x - Self.spacing + Self.padding + 4, height: Self.mainBarHeight)
+        propertyBar.frame.size = CGSize(width: x - Self.spacing + Self.padding + 4, height: GlassPanel.barHeight)
         propertyBar.isHidden = propertyTool == nil
         layoutBars()
     }
@@ -283,7 +259,7 @@ final class AnnotationToolbar: NSView {
     /// 两行右对齐：主栏在上，属性栏在下
     private func layoutBars() {
         let width = max(mainBar.frame.width, propertyBar.isHidden ? 0 : propertyBar.frame.width)
-        let propertyHeight = propertyBar.isHidden ? 0 : propertyBar.frame.height + Self.gap
+        let propertyHeight = propertyBar.isHidden ? 0 : propertyBar.frame.height + GlassPanel.gap
         let height = mainBar.frame.height + propertyHeight
         setFrameSize(CGSize(width: width, height: height))
         mainBar.setFrameOrigin(CGPoint(x: width - mainBar.frame.width, y: height - mainBar.frame.height))
@@ -299,7 +275,7 @@ extension NSColor {
 }
 
 /// 任意颜色按钮：彩虹色的圆环；当前颜色不是预设颜色时，圆环中间显示这个颜色并标为选中
-final class CustomColorButton: WarmControl {
+final class CustomColorButton: PanelControl {
     var customColor: NSColor? { didSet { needsDisplay = true } }
 
     override init(frame: NSRect) {
@@ -315,7 +291,7 @@ final class CustomColorButton: WarmControl {
         let diameter: CGFloat = isHovered && customColor == nil ? 19 : 18
         let circle = CGRect(x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2, width: diameter, height: diameter)
         if customColor != nil {
-            WarmPalette.accent.setStroke()
+            Palette.accent.setStroke()
             let ring = NSBezierPath(ovalIn: circle.insetBy(dx: -3.5, dy: -3.5))
             ring.lineWidth = 2
             ring.stroke()
@@ -349,7 +325,7 @@ final class CustomColorButton: WarmControl {
 }
 
 /// 颜色圆点：白色描边的小圆，选中时外面多一圈杏色
-final class SwatchButton: WarmControl {
+final class SwatchButton: PanelControl {
     let color: NSColor
     var isSelected = false { didSet { needsDisplay = true } }
 
@@ -370,15 +346,15 @@ final class SwatchButton: WarmControl {
         let diameter: CGFloat = isHovered && !isSelected ? 19 : 18
         let circle = CGRect(x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2, width: diameter, height: diameter)
         if isSelected {
-            WarmPalette.accent.setStroke()
+            Palette.accent.setStroke()
             let ring = NSBezierPath(ovalIn: circle.insetBy(dx: -3.5, dy: -3.5))
             ring.lineWidth = 2
             ring.stroke()
         }
-        // 柔和的小投影，让圆点「浮」在磨砂底上
+        // 柔和的小投影，让圆点「浮」在玻璃上
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
-        shadow.shadowColor = WarmPalette.shadow.withAlphaComponent(0.25)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
         shadow.shadowBlurRadius = 2
         shadow.shadowOffset = CGSize(width: 0, height: -1)
         shadow.set()

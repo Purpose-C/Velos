@@ -49,6 +49,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
                               backing: .buffered, defer: false)
         window.title = url.lastPathComponent
         window.identifier = .velosCapturable
+        window.appearance = .velos
         window.allowFullScreen()
         window.isReleasedWhenClosed = false
         // 拖边缘时保持视频的比例；两边有黑边的（又窄又高）随便拉

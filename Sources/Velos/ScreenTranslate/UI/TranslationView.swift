@@ -3,7 +3,7 @@ import VelosOCRKit
 import SwiftUI
 import Translation
 
-/// 结果窗口的内容（温暖磨砂风格，与截图工具栏、设置窗口一致）：
+/// 结果窗口的内容（和设置窗口同一套深色玻璃）：
 /// 1. 顶部：原文语言 ⇄ 目标语言，右上角钉住、关闭
 /// 2. 原文：可直接编辑，编辑后自动重新翻译；下方朗读、复制
 /// 3. 译文：可选择；下方朗读、复制、引擎名
@@ -39,7 +39,7 @@ struct TranslationView: View {
         .fixedSize(horizontal: false, vertical: !model.isFreeSized)
         .fontDesign(.rounded)
         .tint(.accent)
-        .background(WarmWindowBackground())
+        .background(GlassWindowBackground())
         .ignoresSafeArea()   // 标题栏是隐藏的，不留出它的位置
         .translationTask(model.configuration) { session in
             await model.perform(session: session)
@@ -50,29 +50,29 @@ struct TranslationView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            LanguageMenu(title: model.sourceChoice != nil ? model.sourceLanguage.displayName
-                         : model.isRecognizing ? "自动检测" : model.sourceLanguage.displayName,
-                         help: "原文语言") {
+            GlassPopup(title: model.sourceChoice == nil && model.isRecognizing ? "自动检测" : model.sourceLanguage.displayName) {
                 Button("自动检测") { model.sourceChoice = nil }
                 Divider()
                 ForEach(LanguageRules.appleSupported, id: \.self) { language in
                     Button(language.displayName) { model.sourceChoice = language }
                 }
             }
+            .help("原文语言")
             Button(action: model.swapLanguages) {
                 Image(systemName: "arrow.left.arrow.right")
                     .font(.system(size: 11, weight: .bold))
                     .frame(width: 26, height: 24)
             }
-            .buttonStyle(WarmIconButtonStyle())
+            .buttonStyle(IconButtonStyle())
             .help("交换语言")
-            LanguageMenu(title: model.targetLanguage.displayName, help: "目标语言") {
+            GlassPopup(title: model.targetLanguage.displayName) {
                 Button("自动") { model.targetChoice = nil }
                 Divider()
                 ForEach(LanguageRules.appleSupported, id: \.self) { language in
                     Button(language.displayName) { model.targetChoice = language }
                 }
             }
+            .help("目标语言")
             Spacer(minLength: 4)
             Button(action: onTogglePin) {
                 Image(systemName: model.isPinned ? "pin.fill" : "pin")
@@ -80,15 +80,15 @@ struct TranslationView: View {
                     .rotationEffect(.degrees(model.isPinned ? 0 : 45))
                     .frame(width: 24, height: 24)
             }
-            .buttonStyle(WarmIconButtonStyle(active: model.isPinned))
+            .buttonStyle(IconButtonStyle(active: model.isPinned))
             .help(model.isPinned ? "取消钉住（⌘P）" : "钉住：置顶、点别处不关闭，可拖动、调整大小（⌘P）")
-            .animation(Motion.animation(.spring(response: 0.3, dampingFraction: 0.6)), value: model.isPinned)
+            .animation(Motion.slide, value: model.isPinned)
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
                     .frame(width: 24, height: 24)
             }
-            .buttonStyle(WarmIconButtonStyle())
+            .buttonStyle(IconButtonStyle())
             .help("关闭（Esc）")
         }
         .frame(height: 30)
@@ -132,7 +132,7 @@ struct TranslationView: View {
     // MARK: - 译文
 
     private var translationCard: some View {
-        Card(tint: Color.accent.opacity(0.08)) {
+        Card {
             Group {
                 switch model.status {
                 case .idle, .checking, .translating:
@@ -156,7 +156,7 @@ struct TranslationView: View {
             if let notice = model.engineNotice {
                 Label(notice, systemImage: "arrow.triangle.branch")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.accent)
+                    .foregroundStyle(Color.accentInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 4) {
@@ -170,7 +170,7 @@ struct TranslationView: View {
 
     /// 引擎下拉框：显示当前引擎，可以换成其他已启用的引擎重新翻译
     private var engineMenu: some View {
-        Menu {
+        GlassPopup(title: model.engine.displayName) {
             ForEach(EngineRouting.available) { engine in
                 Button {
                     model.use(engine)
@@ -184,22 +184,7 @@ struct TranslationView: View {
             }
             Divider()
             Button("设置翻译引擎…") { SettingsLauncher.open(.translate) }
-        } label: {
-            HStack(spacing: 3) {
-                Text(model.engine.displayName)
-                Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold))
-            }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(Color.inkSecondary)
-            .padding(.horizontal, 7)
-            .frame(height: 20)
-            .background(Capsule().fill(Color.warmTrack.opacity(0.7)))
-            .contentShape(Capsule())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
         .help("翻译引擎")
     }
 
@@ -247,7 +232,7 @@ struct TranslationView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: 26, height: 22)
         }
-        .buttonStyle(WarmIconButtonStyle(active: speaking))
+        .buttonStyle(IconButtonStyle(active: speaking))
         .help(speaking ? "停止朗读" : "朗读")
         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
@@ -258,7 +243,7 @@ struct TranslationView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: 26, height: 22)
         }
-        .buttonStyle(WarmIconButtonStyle())
+        .buttonStyle(IconButtonStyle())
         .help("复制")
         .disabled(text.isEmpty)
     }
@@ -283,7 +268,7 @@ private struct PlaceholderLines: View {
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(widths.indices, id: \.self) { index in
                     Capsule()
-                        .fill(Color.warmTrack)
+                        .fill(Color.track)
                         .frame(width: TranslationView.cardTextWidth * widths[index], height: 9)
                 }
             }
@@ -301,7 +286,7 @@ private struct DictionaryCard: View {
     @ObservedObject var speaker: Speaker
 
     var body: some View {
-        Card(tint: Color.chipSky.opacity(0.06)) {
+        Card {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(entry.headword)
                     .font(.system(size: 17, weight: .bold))
@@ -318,10 +303,10 @@ private struct DictionaryCard: View {
                     if !part.name.isEmpty {
                         Text(part.name)
                             .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(Color.chipSky)
+                            .foregroundStyle(Color.inkSecondary)
                             .padding(.horizontal, 7)
                             .frame(height: 18)
-                            .background(Capsule().fill(Color.chipSky.opacity(0.14)))
+                            .background(Capsule().fill(Color.track))
                     }
                     ForEach(part.senses.indices, id: \.self) { number in
                         let sense = part.senses[number]
@@ -362,10 +347,10 @@ private struct DictionaryCard: View {
                 Text("/\(phonetic.text)/").font(.system(size: 12))
                 Image(systemName: speaking ? "stop.fill" : "speaker.wave.2.fill").font(.system(size: 9.5, weight: .semibold))
             }
-            .foregroundStyle(speaking ? Color.white : Color.ink)
+            .foregroundStyle(speaking ? Color.accentInk : Color.ink)
             .padding(.horizontal, 8)
             .frame(height: 22)
-            .background(Capsule().fill(speaking ? AnyShapeStyle(Color.accent) : AnyShapeStyle(Color.warmTrack)))
+            .background(Capsule().fill(speaking ? Color.selection : Color.track))
         }
         .buttonStyle(.plain)
         .help("朗读（\(phonetic.label.isEmpty ? "普通话" : phonetic.label + "式发音")）")
@@ -374,7 +359,6 @@ private struct DictionaryCard: View {
 
 /// 结果窗口里的圆角卡片
 private struct Card<Content: View>: View {
-    var tint: Color = .clear
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -384,58 +368,20 @@ private struct Card<Content: View>: View {
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.warmCard)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint))
-        )
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.card))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
     }
 }
 
-/// 语言选择：胶囊形，点开是语言列表
-private struct LanguageMenu<Items: View>: View {
-    let title: String
-    let help: String
-    @ViewBuilder var items: Items
-
-    var body: some View {
-        Menu {
-            items
-        } label: {
-            HStack(spacing: 4) {
-                Text(title).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-            }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Color.ink)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(Capsule().fill(Color.warmTrack))
-            .contentShape(Capsule())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(help)
-    }
-}
-
-/// 小图标按钮：暖色底，按下时深一点；active 时杏色
-struct WarmIconButtonStyle: ButtonStyle {
+/// 小图标按钮：按下时亮一点；active 时是暗底、杏色图标（和工具栏里选中的一样）
+struct IconButtonStyle: ButtonStyle {
     var active = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(active ? Color.white : Color.ink)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(active ? AnyShapeStyle(Color.accent)
-                                 : AnyShapeStyle(Color.warmTrack.opacity(configuration.isPressed ? 1.6 : 0.8)))
-            )
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
+            .foregroundStyle(active ? Color.accentInk : Color.ink)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.selection : .track))
+            .brightness(configuration.isPressed ? 0.12 : 0)
             .contentShape(Rectangle())
     }
 }

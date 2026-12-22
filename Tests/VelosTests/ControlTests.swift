@@ -10,7 +10,7 @@ import Testing
                                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
 
-    private func press(_ control: WarmControl, from start: CGPoint, to end: CGPoint) throws {
+    private func press(_ control: PanelControl, from start: CGPoint, to end: CGPoint) throws {
         control.mouseDown(with: try click(.leftMouseDown, start))
         control.mouseDragged(with: try click(.leftMouseDragged, end))
         control.mouseUp(with: try click(.leftMouseUp, end))
@@ -57,6 +57,20 @@ import Testing
         #expect(bar.hitTest(inside) === button)
         button.isHidden = true
         #expect(bar.hitTest(inside) === bar)
+    }
+
+    @Test func 工具栏_按钮都落在自己那块玻璃上_块和块之间空开() {
+        let panel = GlassPanel(blending: .withinWindow)
+        let first = (0..<3).map { _ in ToolbarButton(symbol: "pin", help: "钉") }
+        let second = [ToolbarButton(symbol: "xmark", help: "取消")]
+        let done = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "完成")
+        panel.addGroup(first.map { ($0, GlassPanel.controlHeight) })
+        panel.addGroup(second.map { ($0, GlassPanel.controlHeight) })
+        panel.addButton(done)
+        #expect(panel.pieces.count == 2)   // 「完成」自己就是一块玻璃
+        #expect(first.allSatisfy { panel.pieces[0].contains($0.frame) } && second.allSatisfy { panel.pieces[1].contains($0.frame) })
+        #expect(panel.pieces[1].minX == panel.pieces[0].maxX + GlassPanel.gap && done.frame.minX == panel.pieces[1].maxX + GlassPanel.gap)
+        #expect(panel.frame.size == CGSize(width: done.frame.maxX, height: GlassPanel.barHeight))
     }
 
     @Test func 分段选择_点哪段选哪段() throws {
@@ -109,12 +123,12 @@ import Testing
         let moving = SlidingSelection()
         moving.move(to: CGRect(x: 0, y: 5, width: 32, height: 32), animated: false)
         moving.move(to: slot)
-        #expect(moving.view.frame != slot)   // 正在滑过去
+        #expect(moving.debugIsMoving && moving.frame == slot)   // 位置已经定了，正在滑过去
         Motion.debugReduced = true
         let still = SlidingSelection()
         still.move(to: CGRect(x: 0, y: 5, width: 32, height: 32), animated: false)
         still.move(to: slot)
-        #expect(still.view.frame == slot)
+        #expect(!still.debugIsMoving && still.frame == slot)
     }
 
     @Test func 主菜单_常用快捷键都在_没有程序坞图标时不给隐藏() {

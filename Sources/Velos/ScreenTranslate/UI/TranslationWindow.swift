@@ -52,6 +52,7 @@ final class TranslationWindow: NSObject, NSWindowDelegate {
         copy = { [weak self] text, hint in self?.copy(text, hint: hint) }
         togglePin = { [weak self] in self.map { $0.setPinned(!$0.model.isPinned) } }
 
+        window.appearance = .velos
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         hideStandardButtons()

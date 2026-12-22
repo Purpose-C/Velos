@@ -1,7 +1,7 @@
 import AppKit
 import Synchronization
 
-/// Velos 自己画的光标，配合温暖磨砂风格。macOS 没有公开的「移动」光标，系统调整大小的小三角又是黑色的，所以自己画：
+/// Velos 自己画的光标，配合 Velos 的杏色。macOS 没有公开的「移动」光标，系统调整大小的小三角又是黑色的，所以自己画：
 /// 杏色填充 + 深杏色细边 + 白色描边（任何背景上都看得清，和系统光标一样）+ 柔和投影。
 /// 用矢量绘制，Retina 屏上自动按像素重画，不会发虚。
 ///
@@ -77,10 +77,10 @@ enum WarmCursor {
             arrows.addLines(between: [p(headTip, 0), p(headBase, -headHalfWidth), p(headBase, headHalfWidth)])
             arrows.closeSubpath()
         }
-        return Shape(parts: [.init(path: arrows, fill: WarmPalette.accent, edge: WarmPalette.accentEdge)]) { ctx in
+        return Shape(parts: [.init(path: arrows, fill: Palette.accent, edge: Palette.accentEdge)]) { ctx in
             ctx.setFillColor(.white)
             ctx.fillEllipse(in: CGRect(x: c.x - 2.6, y: c.y - 2.6, width: 5.2, height: 5.2))
-            ctx.setFillColor(WarmPalette.deepInk.cgColor)
+            ctx.setFillColor(Palette.deepInk.cgColor)
             ctx.fillEllipse(in: CGRect(x: c.x - 1.7, y: c.y - 1.7, width: 3.4, height: 3.4))
         }
     }
@@ -97,10 +97,10 @@ enum WarmCursor {
             path.closeSubpath()
             return path
         }
-        let strong = Shape.Part(path: triangle(1), fill: WarmPalette.accent, edge: WarmPalette.accentEdge)
+        let strong = Shape.Part(path: triangle(1), fill: Palette.accent, edge: Palette.accentEdge)
         let back = outward
-            ? Shape.Part(path: triangle(-1), fill: WarmPalette.accentPale, edge: WarmPalette.accentPaleEdge)
-            : Shape.Part(path: triangle(-1), fill: WarmPalette.accent, edge: WarmPalette.accentEdge)
+            ? Shape.Part(path: triangle(-1), fill: Palette.accentPale, edge: Palette.accentPaleEdge)
+            : Shape.Part(path: triangle(-1), fill: Palette.accent, edge: Palette.accentEdge)
         return Shape(parts: [strong, back])
     }
 
@@ -108,7 +108,7 @@ enum WarmCursor {
     /// 自测：把几种光标放大画在浅色、深色、杏色、蓝色背景上，方便看效果（每行一种背景，每列一种光标）
     static func debugRenderPreview(to url: URL) {
         let scale: CGFloat = 5
-        let backgrounds: [NSColor] = [.white, NSColor(white: 0.18, alpha: 1), WarmPalette.accent,
+        let backgrounds: [NSColor] = [.white, NSColor(white: 0.18, alpha: 1), Palette.accent,
                                       NSColor(srgbRed: 0.13, green: 0.27, blue: 0.53, alpha: 1)]
         let shapes: [(CGPoint) -> Shape] = [
             move(center:),

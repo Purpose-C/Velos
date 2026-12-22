@@ -2,7 +2,7 @@ import AppKit
 
 // MARK: - 控制条
 
-/// [自动滚动] | 长度 | [取消] [编辑] [钉图] [保存] [完成]
+/// 一组按钮一块玻璃：[自动滚动] [长度 取消 编辑 钉图 保存] [完成]
 @MainActor
 final class LongCaptureBar: ScreenPanel {
     var onAutoScroll: (() -> Void)?
@@ -12,17 +12,16 @@ final class LongCaptureBar: ScreenPanel {
     var onEdit: (() -> Void)?
     var onPin: (() -> Void)?
 
-    private let bar = FrostedPanel(blending: .behindWindow)
-    private let autoButton = PillButton(title: "自动滚动", symbol: "play.fill", color: WarmPalette.hot,
+    private let bar = GlassPanel(blending: .behindWindow)
+    private let autoButton = PillButton(title: "自动滚动", symbol: "play.fill", color: Palette.hot,
                                         help: "自动滚动：匀速、慢慢往下滚（鼠标放在选区里），再点一次停止")
     private let lengthLabel = NSTextField(labelWithString: "")
     private let cancelButton = ToolbarButton(symbol: "xmark", help: "取消长截图（Esc）")
     private let editButton = ToolbarButton(symbol: "square.and.pencil", help: "编辑：结束长截图，打开编辑窗口继续标注")
     private let pinButton = ToolbarButton(symbol: "pin", help: "钉在屏幕上：结束长截图，把整张长图钉在屏幕上")
     private let saveButton = ToolbarButton(symbol: "square.and.arrow.down", help: "完成并保存到文件")
-    private let doneButton = PillButton(title: "完成", symbol: "checkmark", color: WarmPalette.accent,
+    private let doneButton = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent,
                                         help: "完成：复制到剪贴板、显示缩略图")
-    private static let height: CGFloat = 42
     private static let inset: CGFloat = 40   // 给投影留出空间
 
     init() {
@@ -31,7 +30,7 @@ final class LongCaptureBar: ScreenPanel {
         contentView = root
         root.addSubview(bar)
         lengthLabel.font = roundedFont(ofSize: 12, weight: .medium, monospacedDigits: true)
-        lengthLabel.textColor = WarmPalette(for: bar).ink
+        lengthLabel.textColor = Palette.ink
         autoButton.action = { [weak self] in self?.onAutoScroll?() }
         cancelButton.action = { [weak self] in self?.onCancel?() }
         editButton.action = { [weak self] in self?.onEdit?() }
@@ -52,37 +51,33 @@ final class LongCaptureBar: ScreenPanel {
     func setAutoScrolling(_ on: Bool) {
         autoButton.title = on ? "停止" : "自动滚动"
         autoButton.symbol = on ? "stop.fill" : "play.fill"
-        autoButton.color = on ? WarmPalette.hot.blended(withFraction: 0.25, of: .black) ?? WarmPalette.hot : WarmPalette.hot
+        autoButton.color = on ? Palette.hot.blended(withFraction: 0.25, of: .black) ?? Palette.hot : Palette.hot
         autoButton.toolTip = on ? "停止自动滚动" : "自动滚动：匀速、慢慢往下滚（鼠标放在选区里），再点一次停止"
         relayout()
     }
 
     /// 正在生成结果：按钮不能再点
     func setBusy() {
-        for control in [autoButton, cancelButton, editButton, pinButton, saveButton, doneButton] as [WarmControl] { control.isEnabled = false }
+        for control in [autoButton, cancelButton, editButton, pinButton, saveButton, doneButton] as [PanelControl] { control.isEnabled = false }
         lengthLabel.stringValue = "正在生成…"
         relayout()
     }
 
     private func relayout() {
-        let h = Self.height, button: CGFloat = 32, y = (h - button) / 2
-        var x: CGFloat = 6
-        func place(_ view: NSView, _ width: CGFloat) {
-            view.frame = CGRect(x: x, y: y, width: width, height: button)
-            x += width + 4
+        let h = GlassPanel.barHeight, button = GlassPanel.controlHeight, gap = GlassPanel.gap
+        autoButton.frame = CGRect(x: 0, y: 0, width: max(autoButton.fittingWidth, 104), height: h)
+        let start = autoButton.frame.maxX + gap
+        let labelSize = lengthLabel.fittingSize, labelWidth = max(ceil(labelSize.width), 118)
+        lengthLabel.frame = CGRect(x: start + 16, y: ((h - labelSize.height) / 2).rounded(), width: labelWidth, height: labelSize.height)
+        var x = start + 16 + labelWidth + 6
+        for view in [cancelButton, editButton, pinButton, saveButton] {
+            view.frame = CGRect(x: x, y: GlassPanel.padding, width: button, height: button)
+            x += button + GlassPanel.spacing
         }
-        place(autoButton, max(autoButton.fittingWidth, 104))
-        x += 6
-        let labelSize = lengthLabel.fittingSize
-        lengthLabel.frame = CGRect(x: x, y: ((h - labelSize.height) / 2).rounded(), width: max(ceil(labelSize.width), 118),
-                                   height: labelSize.height)
-        x += max(ceil(labelSize.width), 118) + 8
-        place(cancelButton, button)
-        place(editButton, button)
-        place(pinButton, button)
-        place(saveButton, button)
-        place(doneButton, doneButton.fittingWidth)
-        let width = x + 2
+        x += GlassPanel.padding - GlassPanel.spacing
+        bar.pieces = [CGRect(x: start, y: 0, width: x - start, height: h)]
+        doneButton.frame = CGRect(x: x + gap, y: 0, width: doneButton.fittingWidth, height: h)
+        let width = doneButton.frame.maxX
         let inset = Self.inset
         bar.frame = CGRect(x: inset, y: inset, width: width, height: h)
         let origin = frame.origin

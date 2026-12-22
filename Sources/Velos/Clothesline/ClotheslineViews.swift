@@ -274,7 +274,7 @@ struct PeggedView: View {
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, Color(nsColor: WarmPalette.accent))
+                        .foregroundStyle(.white, Color(nsColor: Palette.accent))
                         .font(.system(size: 17, weight: .semibold))
                         .padding(5)
                         .allowsHitTesting(false)

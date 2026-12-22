@@ -230,55 +230,52 @@ final class HotkeyRecorderField: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let palette = WarmPalette(for: self)
         let rect = bounds.insetBy(dx: 1, dy: 1)
         let shape = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
-        (isRecording ? palette.pressed : palette.hover).setFill()
+        Palette.hover.setFill()
         shape.fill()
-        shape.lineWidth = isRecording ? 1.5 : 0.5
-        (isRecording ? palette.ink.withAlphaComponent(0.5) : palette.hairline).setStroke()
-        shape.stroke()
+        if isRecording {
+            shape.lineWidth = 1.5
+            Palette.accentInk.setStroke()
+            shape.stroke()
+        }
 
         if isRecording {
             let symbols = Hotkey.modifierSymbols(liveModifiers)
             if symbols.isEmpty {
                 let attributes: [NSAttributedString.Key: Any] = [
                     .font: roundedFont(ofSize: 12, weight: .medium),
-                    .foregroundColor: palette.secondaryInk,
+                    .foregroundColor: Palette.secondaryInk,
                 ]
                 let text = "请按下快捷键…" as NSString
                 let size = text.size(withAttributes: attributes)
                 text.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
                           withAttributes: attributes)
             } else {
-                drawKeycaps(symbols.map(String.init) + ["…"], palette: palette, live: true)
+                drawKeycaps(symbols.map(String.init) + ["…"])
             }
         } else {
-            drawKeycaps(hotkey.spacedDisplayString.split(separator: " ").map(String.init), palette: palette, live: false)
+            drawKeycaps(hotkey.spacedDisplayString.split(separator: " ").map(String.init))
         }
     }
 
-    /// 每个键画成一个小键帽：圆角方块 + 底部一道厚边，像真的键盘按键
-    private func drawKeycaps(_ keys: [String], palette: WarmPalette, live: Bool) {
+    /// 每个键画成一个小键帽；「…」是还没按下的那个键，只写字
+    private func drawKeycaps(_ keys: [String]) {
         let font = roundedFont(ofSize: 12, weight: .semibold)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: palette.ink]
         let capHeight: CGFloat = 18, gap: CGFloat = 4
-        let widths = keys.map { max(capHeight, ceil(($0 as NSString).size(withAttributes: attributes).width) + 10) }
+        let widths = keys.map { max(capHeight, ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 10) }
         var x = (bounds.width - widths.reduce(0, +) - gap * CGFloat(keys.count - 1)) / 2
-        let y = (bounds.height - capHeight) / 2 + 0.5
         for (key, width) in zip(keys, widths) {
-            let cap = CGRect(x: x, y: y, width: width, height: capHeight)
+            let cap = CGRect(x: x, y: (bounds.height - capHeight) / 2, width: width, height: capHeight)
             if key != "…" {
-                // 底部厚边
-                palette.hairline.withAlphaComponent(palette.isDark ? 0.5 : 0.35).setFill()
-                NSBezierPath(roundedRect: cap.offsetBy(dx: 0, dy: -1.5), xRadius: 4.5, yRadius: 4.5).fill()
-                (palette.isDark ? NSColor(white: 0.3, alpha: 1) : NSColor.white).setFill()
-                NSBezierPath(roundedRect: cap, xRadius: 4.5, yRadius: 4.5).fill()
+                Palette.pressed.setFill()
+                NSBezierPath(roundedRect: cap, xRadius: 5, yRadius: 5).fill()
             }
-            let size = (key as NSString).size(withAttributes: attributes)
-            (key as NSString).draw(at: CGPoint(x: cap.midX - size.width / 2, y: cap.midY - size.height / 2 + 0.5),
-                                   withAttributes: live && key == "…" ? [.font: font, .foregroundColor: palette.secondaryInk]
-                                                                      : attributes)
+            let text = NSAttributedString(string: key, attributes: [
+                .font: font, .foregroundColor: key == "…" ? Palette.secondaryInk : Palette.ink,
+            ])
+            let size = text.size()
+            text.draw(at: CGPoint(x: cap.midX - size.width / 2, y: cap.midY - size.height / 2 + 0.5))
             x += width + gap
         }
     }

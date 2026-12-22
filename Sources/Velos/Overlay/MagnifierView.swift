@@ -14,8 +14,7 @@ final class MagnifierView: NSView {
     private static let padding: CGFloat = 7
     private static let infoHeight: CGFloat = 40
 
-    /// 温暖磨砂的卡片底（虚化下面冻结的画面）
-    private let panel = FrostedPanel(cornerRadius: 16, blending: .withinWindow, shadowRadius: 10)
+    private let panel = GlassPanel(cornerRadius: 16, blending: .withinWindow)
     private let zoomView = NSView()
     private let zoomLayer = CALayer()
     private let crosshairLayer = CAShapeLayer()
@@ -39,16 +38,15 @@ final class MagnifierView: NSView {
         panel.frame = bounds
         addSubview(panel)
 
-        // 放大区域：圆角，超出屏幕边缘的部分显示为深暖色
+        // 放大区域：圆角
         zoomView.frame = CGRect(x: Self.padding, y: Self.infoHeight + Self.padding, width: side, height: side)
         zoomView.wantsLayer = true
         if let container = zoomView.layer {
-            container.backgroundColor = NSColor(srgbRed: 0.18, green: 0.14, blue: 0.12, alpha: 1).cgColor
             container.cornerRadius = 10
             container.cornerCurve = .continuous
             container.masksToBounds = true
             container.borderWidth = 1
-            container.borderColor = NSColor.white.withAlphaComponent(0.7).cgColor
+            container.borderColor = NSColor.white.withAlphaComponent(0.35).cgColor
 
             zoomLayer.frame = container.bounds
             zoomLayer.contentsGravity = .resize
@@ -61,7 +59,7 @@ final class MagnifierView: NSView {
             bands.addRect(CGRect(x: center, y: 0, width: p, height: side))
             bands.addRect(CGRect(x: 0, y: center, width: side, height: p))
             crosshairLayer.path = bands
-            crosshairLayer.fillColor = WarmPalette.accent.withAlphaComponent(0.3).cgColor
+            crosshairLayer.fillColor = Palette.accent.withAlphaComponent(0.3).cgColor
             container.addSublayer(crosshairLayer)
 
             // 中心像素的方框：白线 + 深色描边，在任何颜色上都看得清
@@ -70,7 +68,7 @@ final class MagnifierView: NSView {
             centerBoxLayer.fillColor = nil
             centerBoxLayer.strokeColor = NSColor.white.cgColor
             centerBoxLayer.lineWidth = 1.5
-            centerBoxLayer.shadowColor = WarmPalette.shadow.cgColor
+            centerBoxLayer.shadowColor = .black
             centerBoxLayer.shadowOpacity = 1
             centerBoxLayer.shadowRadius = 0.6
             centerBoxLayer.shadowOffset = .zero
@@ -78,12 +76,11 @@ final class MagnifierView: NSView {
         }
         addSubview(zoomView)
 
-        // 信息区：坐标 + 颜色圆点 + 颜色值（墨色、圆润等宽数字，移动时不跳动）
+        // 信息区：坐标 + 颜色圆点 + 颜色值（圆润等宽数字，移动时不跳动）
         let font = roundedFont(ofSize: 11.5, weight: .semibold, monospacedDigits: true)
-        let ink = WarmPalette(for: self).ink
         for label in [coordinateLabel, colorLabel] {
             label.font = font
-            label.textColor = ink
+            label.textColor = Palette.ink
             label.lineBreakMode = .byClipping
             addSubview(label)
         }

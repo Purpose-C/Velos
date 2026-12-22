@@ -43,7 +43,7 @@ enum ColorCode {
 
 // MARK: - 调色盘
 
-/// 任意颜色的调色盘（温暖磨砂风格）：饱和度 / 亮度方块 + 色相条 + 颜色代码输入框；
+/// 任意颜色的调色盘：饱和度 / 亮度方块 + 色相条 + 颜色代码输入框；
 /// 剪贴板里有颜色代码（例如截图界面按 C 复制的）时，多一个「使用剪贴板颜色」按钮。
 /// 改动实时生效；点调色盘外面、按 Enter 或 Esc 关闭。
 final class ColorPickerView: NSView, NSTextFieldDelegate {
@@ -51,7 +51,7 @@ final class ColorPickerView: NSView, NSTextFieldDelegate {
     var onChange: ((NSColor, CGFloat?) -> Void)?
     var onClose: (() -> Void)?
 
-    private let panel: FrostedPanel
+    private let panel: GlassPanel
     private let catcher = DismissCatcher()
     private let square = SaturationBrightnessView()
     private let hueBar = HueBar()
@@ -81,7 +81,7 @@ final class ColorPickerView: NSView, NSTextFieldDelegate {
     }
 
     private init(color: NSColor, blending: NSVisualEffectView.BlendingMode) {
-        panel = FrostedPanel(cornerRadius: 16, blending: blending)
+        panel = GlassPanel(cornerRadius: 16, blending: blending)
         super.init(frame: .zero)
         let srgb = color.usingColorSpace(.sRGB) ?? color
         hue = srgb.hueComponent

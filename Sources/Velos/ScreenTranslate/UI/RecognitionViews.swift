@@ -32,15 +32,14 @@ final class RecognitionHUD {
         icon.symbolConfiguration = .init(pointSize: 14, weight: .semibold)
         label.sizeToFit()
         let size = CGSize(width: label.frame.width + 58, height: 36)
-        let panel = FrostedPanel(blending: .behindWindow, shadowRadius: 8)
+        let panel = GlassPanel(blending: .behindWindow)
         panel.frame = CGRect(origin: CGPoint(x: 8, y: 8), size: size)
         icon.frame = CGRect(x: 14, y: 9, width: 18, height: 18)
         label.setFrameOrigin(CGPoint(x: 38, y: ((size.height - label.frame.height) / 2).rounded()))
         panel.addSubview(icon)
         panel.addSubview(label)
-        let palette = WarmPalette(for: panel)
-        label.textColor = palette.ink
-        icon.contentTintColor = palette.ink
+        label.textColor = Palette.ink
+        icon.contentTintColor = Palette.ink
         present(panel, size: size)
         // 这里要强引用 self：提示的主人（例如结果窗口）可能先关闭、先释放，
         // 弱引用的话计时就此作废，提示会一直留在屏幕上

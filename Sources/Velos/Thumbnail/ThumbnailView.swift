@@ -53,7 +53,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         layer?.borderWidth = 1
-        layer?.borderColor = NSColor(srgbRed: 1, green: 0.96, blue: 0.92, alpha: 0.7).cgColor   // 奶油色细边
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.35).cgColor
         layer?.backgroundColor = NSColor.black.cgColor
 
         imageLayer.frame = bounds
@@ -95,7 +95,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
             copyButton.frame = CGRect(x: right - s - 6, y: 7, width: s, height: s)
             gifButton.frame = CGRect(x: right - (s + 6) * 2, y: 7, width: s, height: s)
             // 左下角常驻时长标签：▶ 00:12（GIF 为「GIF 00:12」）
-            let ink = durationBadge.ink
+            let ink = Palette.ink
             let font = roundedFont(ofSize: 11, weight: .semibold, monospacedDigits: true)
             let text = NSMutableAttributedString()
             if isGIF {
@@ -137,10 +137,7 @@ final class ThumbnailView: NSView, NSDraggingSource {
             statusLabel.isHidden = true
             return
         }
-        statusLabel.setText(NSAttributedString(string: text, attributes: [
-            .font: roundedFont(ofSize: 12, weight: .semibold, monospacedDigits: true),
-            .foregroundColor: statusLabel.ink,
-        ]))
+        statusLabel.setText(text)
         statusLabel.setFrameOrigin(CGPoint(x: ((bounds.width - statusLabel.frame.width) / 2).rounded(),
                                            y: ((bounds.height - statusLabel.frame.height) / 2).rounded()))
         statusLabel.isHidden = false
@@ -254,11 +251,11 @@ final class ThumbnailView: NSView, NSDraggingSource {
     }
 }
 
-/// 缩略图上的圆形小按钮（温暖磨砂风格）：白色毛玻璃小圆 + 墨色图标，悬停时略微加深。
+/// 缩略图上的圆形小按钮：一小块圆玻璃 + 白色图标，悬停时亮一点。
 /// 第一下点击就生效，不需要先激活窗口。
-final class ThumbnailButton: WarmControl {
+final class ThumbnailButton: PanelControl {
     static let size: CGFloat = 26
-    private let panel = FrostedPanel(blending: .withinWindow, shadowRadius: 5)
+    private let plate = GlassPlate(blending: .withinWindow)
     private let highlight = NSView()
     private let iconView = NSImageView()
     private(set) var symbol: String
@@ -267,8 +264,8 @@ final class ThumbnailButton: WarmControl {
         self.symbol = symbol
         super.init(frame: CGRect(x: 0, y: 0, width: Self.size, height: Self.size))
         toolTip = help
-        panel.frame = bounds
-        addSubview(panel)
+        plate.frame = bounds
+        addSubview(plate)
         highlight.frame = bounds
         highlight.wantsLayer = true
         highlight.layer?.cornerRadius = Self.size / 2
@@ -302,12 +299,11 @@ final class ThumbnailButton: WarmControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// 整个圆都由按钮自己响应（不让里面的磨砂面板吞掉点击）
+    /// 整个圆都由按钮自己响应
     override func hitTest(_ point: NSPoint) -> NSView? { isHidden ? nil : (frame.contains(point) ? self : nil) }
 
     override func updateAppearance() {
-        let palette = self.palette
-        highlight.layer?.backgroundColor = (isPressed ? palette.pressed : isHovered ? palette.hover : .clear).cgColor
-        iconView.contentTintColor = palette.ink
+        highlight.layer?.backgroundColor = (isPressed ? Palette.pressed : isHovered ? Palette.hover : .clear).cgColor
+        iconView.contentTintColor = Palette.ink
     }
 }

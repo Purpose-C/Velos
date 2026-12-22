@@ -6,7 +6,7 @@ import AppKit
 /// 显示当前滚到的位置往上的那一段——往下滚时是最新拼上的，往回滚时跟着回去
 @MainActor
 final class LongCapturePreview: ScreenPanel {
-    private let panel = FrostedPanel(cornerRadius: 12, blending: .behindWindow, shadowRadius: 8)
+    private let panel = GlassPanel(cornerRadius: 12, blending: .behindWindow)
     private let canvas = PreviewCanvas()
 
     init() {
