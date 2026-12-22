@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import Testing
+import Translation
 @testable import Velos
 import VelosOCRKit
 
@@ -188,6 +189,28 @@ import VelosOCRKit
         #expect(LanguagePacks.title(installed: []) == "下载")
         #expect(LanguagePacks.title(installed: [.simplifiedChinese, .english]) == "简体中文、英语")
         #expect(LanguagePacks.title(installed: [.simplifiedChinese, .english, .japanese, .korean]) == "4 种")
+    }
+
+    /// 系统翻译服务刚启动时会误报语言包没安装：等一下再试；一直没有、或者是别的错误，照常报错
+    @available(macOS 26.0, *)
+    @Test func 翻译服务刚启动时的误报_再试一次() async throws {
+        var calls = 0
+        let text = try await AppleTranslator.retryingColdStart([.zero, .zero]) {
+            calls += 1
+            if calls < 3 { throw TranslationError.notInstalled }
+            return "你好"
+        }
+        #expect(text == "你好" && calls == 3)
+        calls = 0
+        await #expect(throws: TranslationError.self) {
+            try await AppleTranslator.retryingColdStart([.zero, .zero]) { calls += 1; throw TranslationError.notInstalled }
+        }
+        #expect(calls == 3)
+        calls = 0
+        await #expect(throws: CancellationError.self) {
+            try await AppleTranslator.retryingColdStart([.zero, .zero]) { calls += 1; throw CancellationError() }
+        }
+        #expect(calls == 1)
     }
 
     @Test func 新电脑第一次打开设置就请系统下载中英文_只问一次() {

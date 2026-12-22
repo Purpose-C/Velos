@@ -43,8 +43,6 @@ final class AppleTranslator {
     func translateByParagraph(_ text: String, from source: TranslateLanguage, to target: TranslateLanguage,
                               onProgress: (String) -> Void) async throws -> String {
         let key = Self.key(source, target)
-        let session = sessions[key] ?? TranslationSession(installedSource: source.localeLanguage, target: target.localeLanguage)
-        sessions[key] = session
         scheduleRelease()
         // 段落之间是空行（排版结果的格式）；保留原来的分隔
         let paragraphs = text.components(separatedBy: "\n\n")
@@ -56,17 +54,34 @@ final class AppleTranslator {
                     done.append(paragraph)
                     continue
                 }
-                let translated = try await session.translate(paragraph).targetText
+                let translated = try await Self.retryingColdStart {
+                    let session = self.sessions[key] ?? TranslationSession(installedSource: source.localeLanguage, target: target.localeLanguage)
+                    self.sessions[key] = session
+                    do { return try await session.translate(paragraph).targetText } catch {
+                        self.sessions[key] = nil   // 失败过的会话不再用
+                        throw error
+                    }
+                }
                 done.append(LanguageRules.normalizedChinese(translated, target: target))
                 if done.count < paragraphs.count { onProgress(done.joined(separator: "\n\n")) }
             }
         } catch {
             // 语言包被删掉了之类：下次重新问系统
-            sessions[key] = nil
             installed.remove(key)
             throw error
         }
         return done.joined(separator: "\n\n")
+    }
+
+    /// 系统的翻译服务闲置后会退出，重新启动的头几十毫秒里会把下载好的语言包说成「没有安装」（实测）：等一下再试
+    static func retryingColdStart(_ delays: [Duration] = [.milliseconds(150), .milliseconds(500)],
+                                  _ translate: () async throws -> String) async throws -> String {
+        for delay in delays {
+            do { return try await translate() } catch where TranslationError.notInstalled ~= error {
+                try await Task.sleep(for: delay)
+            }
+        }
+        return try await translate()
     }
 
     private func scheduleRelease() {

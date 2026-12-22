@@ -66,6 +66,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var framesWritten = 0
     private var framesDropped = 0
     private var lastFrameTime = CMTime.zero
+    /// 最后写入的一帧，停止时用来补到结尾（见 stop）
+    private var lastFrame: CMSampleBuffer?
     private var reportedWriteFailure = false
 
     // 只在 audioQueue 上读写
@@ -154,8 +156,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         config.colorSpaceName = settings.isWideGamut ? CGColorSpace.displayP3 : CGColorSpace.sRGB
-        // 帧缓冲队列：硬件编码跟得上，5 帧足够，不必多占内存
-        config.queueDepth = 5
+        // 帧缓冲队列：硬件编码跟得上，5 帧足够；多的 1 帧是一直留着的最后一帧
+        config.queueDepth = 6
         config.captureResolution = .best
 
         // 声音：系统声音排除 Velos 自己发出的声音；麦克风用 ScreenCaptureKit 自带的麦克风采集（macOS 15+）
@@ -214,8 +216,9 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     /// 停止录制并把文件写完；返回文件位置
     func stop() async throws -> URL {
         // 按下停止的时刻（与画面帧使用同一个时钟）。
-        // ScreenCaptureKit 只在画面变化时才发新帧，画面静止时最后一帧之后没有新帧，
-        // 必须明确告诉写入器视频到这里结束，否则静止画面的录屏会只有一帧那么长
+        // ScreenCaptureKit 只在画面变化时才发新帧，画面静止时最后一帧之后没有新帧。
+        // 只告诉写入器「到这里结束」不够：它最多把最后一帧延长到和前一帧一样长，后面静止的几秒就没有画面了（实测），
+        // 所以在结尾前再写一次最后一帧
         let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
         let endTime = timeline.endTime(stoppedAt: stopTime)
         if let stream {
@@ -224,7 +227,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
         // 等两个队列里剩下的数据处理完，把混音器里剩下的声音全部输出
         let (written, dropped, lastFrame) = await withCheckedContinuation { continuation in
-            videoQueue.async { continuation.resume(returning: (self.framesWritten, self.framesDropped, self.lastFrameTime)) }
+            videoQueue.async {
+                self.holdLastFrame(until: endTime)
+                continuation.resume(returning: (self.framesWritten, self.framesDropped, self.lastFrameTime))
+            }
         }
         let audioDropped = await withCheckedContinuation { continuation in
             audioQueue.async {
@@ -245,6 +251,24 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         guard writer.status == .completed else { throw RecorderError.writeFailed(writer.error) }
         Log.capture.notice("录制完成：写入 \(written) 帧，丢弃 \(dropped) 帧，丢弃音频块 \(audioDropped)")
         return settings.outputURL
+    }
+
+    /// 把最后一帧再写一次，放在结尾前一帧的位置（videoQueue）
+    private func holdLastFrame(until endTime: CMTime?) {
+        defer { lastFrame = nil }
+        guard let endTime, let lastFrame, writer.status == .writing,
+              let time = Self.closingFrameTime(last: lastFrameTime, end: endTime, fps: settings.fps),
+              let closing = Self.retimed(lastFrame, to: time) else { return }
+        // 停止前刚写过很多帧时，写入器可能要缓一下
+        for _ in 0..<100 where !videoInput.isReadyForMoreMediaData { usleep(5000) }
+        if videoInput.isReadyForMoreMediaData, videoInput.append(closing) { lastFrameTime = time }
+    }
+
+    /// 结尾要补的那一帧放在什么时刻；最后一帧离结尾不到两帧时不用补
+    static func closingFrameTime(last: CMTime, end: CMTime, fps: Int) -> CMTime? {
+        let frame = CMTime(value: 1, timescale: CMTimeScale(fps))
+        let time = CMTimeSubtract(end, frame)
+        return time > CMTimeAdd(last, frame) ? time : nil
     }
 
     // MARK: - SCStreamOutput
@@ -275,6 +299,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         if videoInput.isReadyForMoreMediaData, videoInput.append(retimed) {
             framesWritten += 1
             lastFrameTime = adjusted
+            lastFrame = retimed
         } else {
             framesDropped += 1
             // 写不进去了（例如磁盘满了）：马上停下来告诉用户，不要让计时一直走、其实什么都没录

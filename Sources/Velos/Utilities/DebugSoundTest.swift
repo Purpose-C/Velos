@@ -70,7 +70,8 @@ enum DebugSoundTest {
         }
     }
 
-    /// 视频音轨里每一小块的时间和最大振幅
+    /// 视频音轨里每 10 毫秒的时间和最大振幅。
+    /// 系统一次给 0.17 秒，不能整块算：「咔嚓」跨在两块之间时，会被当成提前响了
     private static func audioPeaks(of url: URL) async throws -> [(time: Double, peak: Float)] {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return [] }
@@ -83,16 +84,19 @@ enum DebugSoundTest {
         reader.startReading()
         var peaks: [(time: Double, peak: Float)] = []
         while let buffer = output.copyNextSampleBuffer() {
-            var peak: Float = 0
+            let start = CMTimeGetSeconds(buffer.presentationTimeStamp)
             try? buffer.withAudioBufferList { list, _ in
                 for b in list {
                     guard let data = b.mData else { continue }
                     let count = Int(b.mDataByteSize) / MemoryLayout<Float>.size
                     let samples = data.bindMemory(to: Float.self, capacity: count)
-                    for i in 0..<count { peak = max(peak, abs(samples[i])) }
+                    let channels = max(1, Int(b.mNumberChannels)), step = 480 * channels   // 48kHz
+                    for from in stride(from: 0, to: count, by: step) {
+                        let peak = (from..<min(from + step, count)).reduce(Float(0)) { max($0, abs(samples[$1])) }
+                        peaks.append((start + Double(from / channels) / 48_000, peak))
+                    }
                 }
             }
-            peaks.append((CMTimeGetSeconds(buffer.presentationTimeStamp), peak))
         }
         return peaks
     }

@@ -112,7 +112,9 @@ final class ScreenshotSession: OverlayEventHandler {
         frontmost = FrontmostAppGuard()
         SoundEffects.warmUp()   // 截完要「咔嚓」：先把音频通道打开，蓝牙耳机不用等
         // 截图过程中如果显示器配置变了（插拔外接屏、改分辨率），底图就对不上了，直接取消
-        observe(NSApplication.didChangeScreenParametersNotification) { $0.cancel() }
+        // （程序坞、菜单栏变化时系统也发这个通知，屏幕本身没变就不用理）
+        let layout = NSScreen.layout
+        observe(NSApplication.didChangeScreenParametersNotification) { if NSScreen.layout != layout { $0.cancel() } }
         Task {
             if delay > .zero { try? await Task.sleep(for: delay) }
             await freezeScreens()
@@ -645,6 +647,7 @@ final class ScreenshotSession: OverlayEventHandler {
             guard let self, !self.isFinished else { return }
             let anyKey = self.overlays.values.contains { $0.isKeyWindow }
             if !anyKey {
+                if FrontmostAppGuard.takeBackIfLate() { self.overlays[self.activeDisplayID]?.makeKey(); return }
                 Log.capture.notice("截图界面失去焦点，自动取消")
                 self.cancel()
             }

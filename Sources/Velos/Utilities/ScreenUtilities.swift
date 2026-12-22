@@ -13,6 +13,14 @@ extension NSScreen {
         return screens.min { $0.frame.distance(to: point) < $1.frame.distance(to: point) }
     }
 
+    /// 每块屏幕的位置、大小、倍数：插拔显示器、改分辨率时才变
+    struct Placement: Equatable {
+        let id: CGDirectDisplayID, frame: CGRect, scale: CGFloat
+    }
+    static var layout: [Placement] {
+        screens.map { Placement(id: $0.displayID, frame: $0.frame, scale: $0.backingScaleFactor) }
+    }
+
     /// 鼠标当前所在的屏幕
     static var underMouse: NSScreen? {
         #if DEBUG

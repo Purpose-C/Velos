@@ -36,7 +36,8 @@ final class FrontmostAppGuard {
     /// 在选区界面出现前创建：记下当前的前台 App
     init() {
         let frontmost = NSWorkspace.shared.frontmostApplication
-        previousApp = frontmost == .current ? nil : frontmost
+        // 前台刚还出去、系统还没切过去：接下来要还的还是那一个
+        previousApp = frontmost == .current ? Self.recentlyGiven : frontmost
     }
 
     /// Velos 是否真的是系统前台 App
@@ -56,7 +57,7 @@ final class FrontmostAppGuard {
                     guard !self.isWatchingDeactivation else { return }
                     self.isWatchingDeactivation = true
                     onActivated()
-                } else if self.isWatchingDeactivation {
+                } else if self.isWatchingDeactivation, !Self.takeBackIfLate() {
                     onLost(app)
                 }
             }
@@ -75,8 +76,27 @@ final class FrontmostAppGuard {
 
     private static func giveFront(to app: NSRunningApplication?) {
         guard isFrontmost, let app, !app.isTerminated else { return }
+        given = (app, .now)
         NSApp.yieldActivation(to: app)
         app.activate(from: .current, options: [])
+    }
+
+    // MARK: - 刚还出去又要用
+
+    /// 最近一次把前台还给了谁。系统要过一会儿才真的切过去
+    private static var given: (app: NSRunningApplication, at: ContinuousClock.Instant)?
+
+    private static var recentlyGiven: NSRunningApplication? {
+        guard let given, .now - given.at < .milliseconds(500) else { return nil }
+        return given.app
+    }
+
+    /// 刚关掉钉图、刚取消截图就马上再截：上一次还前台这时才生效，新的选区界面一打开就丢了前台。
+    /// 不是用户切走的，拿回来接着截，不取消
+    static func takeBackIfLate() -> Bool {
+        guard recentlyGiven != nil else { return false }
+        NSApp.takeFront()
+        return true
     }
 
     // MARK: - 窗口关掉以后

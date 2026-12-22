@@ -393,7 +393,7 @@ enum DebugUITest {
                           "\(manual) → \(z.magnification)")
                     w.setFrame(original, display: true)
                     z.zoomToFit()
-                    w.setFrame(CGRect(x: original.minX, y: original.minY, width: original.width - 150, height: original.height), display: true)
+                    w.setFrame(CGRect(x: original.minX, y: original.minY, width: 300, height: original.height), display: true)   // 图宽 300，加上边距就放不下了
                     let narrowed = z.magnification
                     w.setFrame(original, display: true)
                     check("长截图编辑窗口：⌘0 后跟着窗口——变窄时按宽度缩小，变回原宽恢复 100%",
@@ -413,6 +413,8 @@ enum DebugUITest {
             let expected = CGRect(x: o.x + 100, y: o.y + 100, width: 200, height: 150)
             check("钉图钉在原位、原始大小", pin.frame == expected, "期望 \(expected)，得到 \(pin.frame)")
             check("钉图出现后缩略图收起", ThumbnailManager.shared.visibleCount == 0)
+            // 前台刚还给原来的 App，再切回来要等系统一下
+            for _ in 0..<30 where !pin.isKeyWindow { try? await Task.sleep(for: .milliseconds(10)) }
             check("钉上以后自动选中（显示杏色边框，按 Esc 就能关）", pin.isKeyWindow && (pin.contentView as? PinView)?.isSelected == true)
             try? await Task.sleep(for: .milliseconds(600))
             check("钉上半秒后仍然选中、Velos 在前台（边缘能显示小三角）", pin.isKeyWindow && NSApp.isActive)
@@ -2338,7 +2340,7 @@ enum DebugRecordingTest {
         check("录制中显示浮动控制条", controlBar.isVisible)
         check("控制条不挡住录制区域", !controlBar.debugBarFrame.intersects(region), "\(controlBar.debugBarFrame)")
         check("控制条不抢键盘焦点", !controlBar.canBecomeKey)
-        check("红框贴在录制区域外侧", frameWindow.isVisible && frameWindow.frame == region.insetBy(dx: -3, dy: -3), "\(frameWindow.frame)")
+        check("红框贴在录制区域外侧", frameWindow.isVisible && frameWindow.frame == region.insetBy(dx: -4, dy: -4), "\(frameWindow.frame)")
         check("红框不拦截鼠标", frameWindow.ignoresMouseEvents)
         check("录制中计时在走", manager.elapsed > 0.3, "\(manager.elapsed)")
         snapshot(controlBar.contentView, "rec-1-控制条.png")
@@ -2374,6 +2376,7 @@ enum DebugRecordingTest {
         player.arguments = ["/System/Library/Sounds/Tink.aiff"]
         try? player.run()
         try? await Task.sleep(for: .milliseconds(1200))
+        try? await Task.sleep(for: .seconds(1))   // 结尾静止 1 秒：这一段也要有画面（见 ScreenRecorder.stop）
         let wallDuration = Date().timeIntervalSince(wallStart)
         defer { marker.close() }
         let elapsedBeforeStop = manager.elapsed

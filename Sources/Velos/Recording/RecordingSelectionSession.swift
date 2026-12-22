@@ -52,7 +52,8 @@ final class RecordingSelectionSession: OverlayEventHandler {
         frontmost = FrontmostAppGuard()
         mousePoint = NSEvent.mouseLocation
         activeDisplayID = NSScreen.underMouse?.displayID ?? 0
-        observe(NSApplication.didChangeScreenParametersNotification) { $0.cancel() }
+        let layout = NSScreen.layout   // 只有程序坞、菜单栏变了时不取消
+        observe(NSApplication.didChangeScreenParametersNotification) { if NSScreen.layout != layout { $0.cancel() } }
 
         // 不冻屏：直接在每块屏幕上盖透明遮罩
         selector.windows = WindowList.snapshot(includingOwn: ScreenFreezer.capturableOwnWindows)
@@ -233,6 +234,7 @@ final class RecordingSelectionSession: OverlayEventHandler {
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isFinished, !self.isHandingOff else { return }
             if !self.overlays.values.contains(where: { $0.isKeyWindow }) {
+                if FrontmostAppGuard.takeBackIfLate() { self.overlays[self.activeDisplayID]?.makeKey(); return }
                 Log.capture.notice("录屏选区失去焦点，自动取消")
                 self.cancel()
             }
