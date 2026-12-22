@@ -88,6 +88,7 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         playerView.player?.pause()
         playerView.player = nil
         Self.openControllers.removeAll { $0 === self }
+        if let window { FrontmostAppGuard.returnAfterClosing(window) }
     }
 
     #if DEBUG

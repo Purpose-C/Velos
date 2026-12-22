@@ -323,6 +323,7 @@ final class SettingsProcessController {
     private func windowWillClose(_ closing: NSWindow?) {
         let others = NSApp.windows.contains { $0 !== closing && $0.isVisible && !($0 is NSPanel) && $0.canBecomeKey }
         guard !others else { return }
+        if let closing { FrontmostAppGuard.returnAfterClosing(closing) }
         quitTimer?.invalidate()
         quitTimer = Timer.scheduledTimer(withTimeInterval: Self.idleTimeout, repeats: false) { _ in
             MainActor.assumeIsolated {

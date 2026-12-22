@@ -257,8 +257,7 @@ final class ScreenshotSession: OverlayEventHandler {
         let alert = NSAlert()
         alert.messageText = "截图失败"
         alert.informativeText = error.localizedDescription
-        NSApp.activate()
-        alert.runModal()
+        alert.runInFront()
     }
 
     // MARK: - 前台切换

@@ -369,7 +369,6 @@ final class RecordingManager: ObservableObject {
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = error.localizedDescription
-        NSApp.activate()
-        alert.runModal()
+        alert.runInFront()
     }
 }

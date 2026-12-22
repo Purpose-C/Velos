@@ -134,15 +134,13 @@ final class UpdateChecker {
         alert.informativeText = "现在用的是 \(currentVersion)。点「去下载」打开 GitHub 的发布页，下载 dmg 后拖进「应用程序」替换即可，设置和权限都会保留。"
         alert.addButton(withTitle: "去下载")
         alert.addButton(withTitle: "以后再说")
-        NSApp.activate()
-        if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.page) }
+        if alert.runInFront() == .alertFirstButtonReturn { NSWorkspace.shared.open(release.page) }
     }
 
     private static func alert(_ title: String, _ text: String) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
-        NSApp.activate()
-        alert.runModal()
+        alert.runInFront()
     }
 }

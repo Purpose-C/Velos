@@ -96,15 +96,14 @@ struct ClotheslineGrabArea: NSViewRepresentable {
     }
 }
 
-final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePickerDelegate {
+final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePickerDelegate, NSSharingServiceDelegate, NSViewToolTipOwner {
     static var isDragging = false
     /// 照片的右键菜单开着：菜单会伸到绳子外面，绳子先别收起
     static var isShowingMenu = false
 
     var dragImage: NSImage?
     var dragFiles: () -> [(id: URL, file: URL, thumb: NSImage)] = { [] }
-    /// 拖到别处放下了：这几张从绳上拿走
-    /// 拖走了：哪几张、是不是放进了访达（文件夹、桌面）
+    /// 拖到别处放下了，从绳上拿走：哪几张、是不是放进了访达（文件夹、桌面）
     var onMovedAway: ([URL], Bool) -> Void = { _, _ in }
     var shareFiles: () -> [URL] = { [] }
     /// 参数：是不是 ⇧（连选）；否则是 ⌘（加选 / 取消一张）
@@ -113,7 +112,7 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
     var onPlainClick: () -> Void = {}
     /// 点了左上角的按钮
     var onCornerButton: () -> Void = {}
-    var isPinned = false { didSet { if isPinned != oldValue { needsLayout = true } } }   // 提示文字跟着变
+    var isPinned = false
     var onDragStart: () -> Void = {}
     var onDragEnd: () -> Void = {}
     var onTrash: () -> Void = {}
@@ -132,13 +131,18 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
         return CornerButton.hitRect.contains(CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y))
     }
 
-    /// 按钮上的提示文字
+    /// 提示文字出现的范围：左上角的按钮
     override func layout() {
         super.layout()
         removeAllToolTips()
         let frame = CornerButton.frame
         let rect = isFlipped ? frame : CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height)
-        addToolTip(rect, owner: (isPinned ? "取消钉住" : "取下") as NSString, userData: nil)
+        addToolTip(rect, owner: self, userData: nil)
+    }
+
+    /// 提示文字由视图自己给。系统不保留 owner：交给它一段临时文字的话，停留片刻弹出提示时文字早就释放了，会意外退出
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        isPinned ? "取消钉住" : "取下"
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -192,7 +196,7 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
             if isOnCorner(event) { onCornerButton() }
             return
         }
-        // 单纯单击：只清掉选中（复制用右下角的按钮）
+        // 没拖动：单击
         if downPoint != nil && !startedDrag {
             onPlainClick()
         }
@@ -256,6 +260,9 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
 
     // MARK: 共享
 
+    /// 共享前在前台的 App
+    private var frontmost: FrontmostAppGuard?
+
     /// 右键「共享…」：系统的共享菜单（隔空投送、信息、邮件……），选中几张就一起
     func showSharePicker() {
         let files = shareFiles()
@@ -264,7 +271,8 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window != nil else { return }
             // 共享窗口是普通窗口，Velos 要到前台它才会出现在最前面
-            NSApp.activate()
+            self.frontmost = FrontmostAppGuard()
+            NSApp.takeFront()
             let picker = NSSharingServicePicker(items: files)
             picker.delegate = self
             // 共享菜单开着时绳子别收起（它挂在这张卡片上）
@@ -277,6 +285,17 @@ final class ClotheslineGrabView: NSView, NSDraggingSource, NSSharingServicePicke
     func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
         Self.isShowingMenu = false
         ClotheslineController.shared.lingerAfterAction()
+        if service == nil { sharingEnded() }
+    }
+
+    func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, delegateFor service: NSSharingService) -> NSSharingServiceDelegate? { self }
+    func sharingService(_ service: NSSharingService, didShareItems items: [Any]) { sharingEnded() }
+    func sharingService(_ service: NSSharingService, didFailToShareItems items: [Any], error: Error) { sharingEnded() }
+
+    /// 共享完、取消了：前台还给原来的 App
+    private func sharingEnded() {
+        frontmost?.restorePreviousApp()
+        frontmost = nil
     }
 
     /// 拖拽时的预览保持照片的长宽比

@@ -226,8 +226,7 @@ enum ScreenshotOutput {
         alert.informativeText = message
         alert.addButton(withTitle: "好")
         alert.addButton(withTitle: "打开设置")
-        NSApp.activate()
-        if alert.runModal() == .alertSecondButtonReturn {
+        if alert.runInFront() == .alertSecondButtonReturn {
             SettingsLauncher.open(.general)
         }
     }

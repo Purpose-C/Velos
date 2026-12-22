@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import ImageIO
 import Testing
 @testable import Velos
@@ -79,5 +79,14 @@ import Testing
             // 缩略图是整张图，没有裁
             #expect(abs(Double(thumbnail.width) / Double(thumbnail.height) / (Double(image.width) / Double(image.height)) - 1) < 0.15)
         }
+    }
+
+    /// 2.9 把一段临时文字交给系统当提示，停留片刻弹出来时文字早就释放了，会意外退出
+    @MainActor @Test func 左上角按钮的提示文字由卡片自己给() {
+        let card = ClotheslineGrabView(frame: CGRect(x: 0, y: 0, width: 150, height: 110))
+        card.layout()
+        #expect(card.view(card, stringForToolTip: 0, point: .zero, userData: nil) == "取下")
+        card.isPinned = true
+        #expect(card.view(card, stringForToolTip: 0, point: .zero, userData: nil) == "取消钉住")
     }
 }

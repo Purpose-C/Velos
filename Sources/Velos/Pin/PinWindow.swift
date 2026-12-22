@@ -37,9 +37,19 @@ final class PinWindow: NSPanel {
 
     private var pinView: PinView? { contentView as? PinView }
 
+    /// 触控板双指捏合（由 PinchRouter 送过来）。point：指针在屏幕上的位置
+    func pinch(by magnification: CGFloat, at point: CGPoint) {
+        pinView?.pinch(by: magnification, at: convertPoint(fromScreen: point))
+    }
+
+    /// 只是借键盘来收捏合（见 PinchRouter），不是用户选中了它：不亮选中边框
+    var isBorrowed = false {
+        didSet { pinView?.isSelected = isKeyWindow && !isBorrowed }
+    }
+
     override func becomeKey() {
         super.becomeKey()
-        pinView?.isSelected = true
+        pinView?.isSelected = !isBorrowed
     }
 
     override func resignKey() {
@@ -207,6 +217,7 @@ final class PinView: NSView {
     // MARK: - 鼠标
 
     override func mouseDown(with event: NSEvent) {
+        PinManager.shared.pinches.keepFocus()
         if event.clickCount == 2 {
             window?.close()
             return
@@ -335,6 +346,7 @@ final class PinView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        if let pin = window as? PinWindow, !event.phase.isEmpty { PinManager.shared.pinches.fingers(event.phase, on: pin) }
         let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
         guard delta != 0, let window else { return }
         if event.modifierFlags.contains(.command) {
@@ -356,8 +368,10 @@ final class PinView: NSView {
         }
     }
 
-    override func magnify(with event: NSEvent) {
-        setZoom(zoom * (1 + event.magnification), anchor: convert(event.locationInWindow, from: nil))
+    /// 以指针为中心缩放；指针已经在窗口外面时（缩得很小）以最近的边为中心
+    func pinch(by magnification: CGFloat, at point: CGPoint) {
+        let anchor = CGPoint(x: point.x.clamped(to: 0...bounds.width), y: point.y.clamped(to: 0...bounds.height))
+        setZoom(zoom * max(1 + magnification, 0.2), anchor: anchor)
     }
 
     /// 以 anchor（视图坐标）为中心缩放，保持该点在屏幕上的位置不变
@@ -388,6 +402,7 @@ final class PinView: NSView {
     // MARK: - 右键菜单
 
     override func menu(for event: NSEvent) -> NSMenu? {
+        PinManager.shared.pinches.giveBack(after: PinchRouter.grace)   // 双指点按也会先借前台：菜单关上后就还
         let menu = NSMenu()
         menu.addItem(withTitle: "复制", action: #selector(copyImage), keyEquivalent: "").target = self
         menu.addItem(withTitle: "存储为…", action: #selector(saveImage), keyEquivalent: "").target = self
@@ -427,7 +442,9 @@ final class PinView: NSView {
         panel.nameFieldStringValue = SaveLocation.fileName(prefix: "截图", fileExtension: format.fileExtension, date: capture.date)
         panel.directoryURL = SaveLocation.directory(for: .screenshot)
         panel.allowedContentTypes = [format == .png ? .png : format == .jpeg ? .jpeg : .heic]
-        NSApp.activate()
+        let frontmost = FrontmostAppGuard()
+        NSApp.takeFront()
+        defer { frontmost.restorePreviousApp() }
         guard panel.runModal() == .OK, let url = panel.url,
               let data = ImageEncoder.encode(image, format: format, quality: Preferences.shared.jpegQuality,
                                              scale: capture.scale) else { return }

@@ -1,5 +1,26 @@
 import AppKit
 
+extension NSApplication {
+    /// 切到前台。
+    /// 系统推荐的 activate() 要等别的 App 同意：Velos 在后台、又没有刚被点过时会被拒绝（实测每次都拒绝），
+    /// 窗口开了却收不到键盘。切到前台都是用户要的操作，所以用一定会切过来的这个
+    func takeFront() {
+        FrontmostAppGuard.takes += 1
+        activate(ignoringOtherApps: true)
+    }
+}
+
+extension NSAlert {
+    /// 在最前面弹出来；关掉以后把前台还给原来的 App
+    @discardableResult
+    func runInFront() -> NSApplication.ModalResponse {
+        let frontmost = FrontmostAppGuard()
+        NSApp.takeFront()
+        defer { frontmost.restorePreviousApp() }
+        return runModal()
+    }
+}
+
 /// 选区界面（截图、截屏翻译、录屏选区）期间的前台 App 管理：
 /// 1. 记下开始前正在用的 App，结束后把焦点还给它
 /// 2. 把 Velos 切到前台（前台 App 才能显示十字准星）
@@ -19,10 +40,9 @@ final class FrontmostAppGuard {
     }
 
     /// Velos 是否真的是系统前台 App
-    var isFrontmost: Bool { NSWorkspace.shared.frontmostApplication == .current }
+    static var isFrontmost: Bool { NSWorkspace.shared.frontmostApplication == .current }
 
-    /// 切到前台。由快捷键触发时系统会同意（macOS 14 起是「协作式激活」，没有用户操作时可能被拒绝；
-    /// 被拒绝时遮罩仍是焦点窗口，键盘操作不受影响，只是指针保持箭头）
+    /// 切到前台
     /// - Parameters:
     ///   - onActivated: Velos 第一次成为前台（这时可以设置十字准星）
     ///   - onLost: 成为前台之后，别的 App 抢走了前台
@@ -41,7 +61,7 @@ final class FrontmostAppGuard {
                 }
             }
         }
-        NSApp.activate()
+        NSApp.takeFront()
     }
 
     /// 不再监听前台变化（选区界面关闭时）
@@ -51,9 +71,42 @@ final class FrontmostAppGuard {
     }
 
     /// 把焦点还给开始前正在用的 App
-    func restorePreviousApp() {
-        guard isFrontmost, let previousApp, !previousApp.isTerminated else { return }
-        NSApp.yieldActivation(to: previousApp)
-        previousApp.activate(from: .current, options: [])
+    func restorePreviousApp() { Self.giveFront(to: previousApp) }
+
+    private static func giveFront(to app: NSRunningApplication?) {
+        guard isFrontmost, let app, !app.isTerminated else { return }
+        NSApp.yieldActivation(to: app)
+        app.activate(from: .current, options: [])
+    }
+
+    // MARK: - 窗口关掉以后
+
+    /// 最近一个在前台的别的 App
+    private static var lastOtherApp: NSRunningApplication?
+    /// 切到前台的次数：关窗的同时又开了新窗口时，靠它知道不用还了
+    fileprivate static var takes = 0
+
+    /// 启动时开始记「最近在用哪个 App」
+    static func startTracking() {
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        if frontmost != .current { lastOtherApp = frontmost }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated { if app != .current { lastOtherApp = app } }
+        }
+    }
+
+    /// 钉图、编辑窗口、录屏预览、设置窗口关掉时调用：Velos 没有别的窗口在用，就把前台还给原来的 App，接着打字不用再点一下。
+    /// 菜单栏 App 关掉最后一个窗口后仍占着前台，系统不会自己换回去
+    static func returnAfterClosing(_ window: NSWindow) {
+        // 键盘已经在别的窗口（编辑窗口里点「钉图」：新钉的那张已经接过去了）
+        if let key = NSApp.keyWindow, key !== window { return }
+        let taken = takes
+        DispatchQueue.main.async {   // 等窗口关完、系统选好下一个焦点窗口
+            guard takes == taken else { return }   // 紧接着又打开了别的窗口
+            // 接过焦点的是编辑窗口这类：还在用 Velos。是另一张钉图：它只是贴在屏幕上，不算
+            if let key = NSApp.keyWindow, !(key is PinWindow) { return }
+            giveFront(to: lastOtherApp)
+        }
     }
 }

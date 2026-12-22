@@ -277,7 +277,7 @@ final class TranslationModel: ObservableObject {
             case .supported:
                 // 没下载语言包：开始翻译时系统会弹出下载提示；把 Velos 切到前台，提示才能点
                 status = .needsDownload
-                NSApp.activate()
+                NSApp.takeFront()
             case .installed:
                 status = .translating
             @unknown default:

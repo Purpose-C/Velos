@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.makeMainMenu()
+        FrontmostAppGuard.startTracking()
         // 设置进程（见 SettingsProcess）：只显示设置窗口，不注册快捷键、不显示菜单栏图标，什么别的都不做
         if SettingsProcess.isSettingsProcess {
             PermissionManager.shared.refresh()
@@ -53,8 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
 
-    /// Velos 已在运行时再次打开它（访达双击、启动台、Spotlight、`open` 命令）会走到这里。
-    /// 菜单栏图标被隐藏后，这是除快捷键之外找回设置的唯一入口，所以直接打开设置窗口。
     /// 程序坞图标的右键菜单（显示程序坞图标时）
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         statusBar?.makeDockMenu()
@@ -66,7 +65,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { ClotheslineQuickLook.shared.take(panel) }
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { ClotheslineQuickLook.shared.release(panel) }
-
 
     /// 正在录屏时退出（菜单、⌘Q、注销、关机）：先把录屏存好再退
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -84,7 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClotheslineUndo.shared.finalizeAll()
     }
 
-    /// Velos 已在运行时再次打开它，或者点了程序坞里的图标：打开设置窗口
+    /// Velos 已在运行时再次打开它（访达双击、启动台、Spotlight），或者点了程序坞里的图标：打开设置窗口。
+    /// 菜单栏图标被隐藏后，这是除快捷键之外找回设置的唯一入口
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         SettingsLauncher.open()
         return false

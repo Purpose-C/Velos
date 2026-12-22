@@ -430,7 +430,7 @@ enum DebugUITest {
                 check("拖左边缩小：保持长宽比，右边不动、上下居中", pin.frame.width == 180 && pin.frame.height == 135
                       && pin.frame.maxX == before.maxX && abs(pin.frame.midY - before.midY) <= 0.5, "\(pin.frame)")
                 view.debugResize(.right, by: CGSize(width: -1000, height: 0))
-                check("钉图拖到最小也不会消失（至少 40 点）", min(pin.frame.width, pin.frame.height) >= 39.5, "\(pin.frame)")
+                check("钉图拖到最小也不会消失（至少 20 点）", min(pin.frame.width, pin.frame.height) >= 19.5, "\(pin.frame)")
             }
             pin.keyDown(with: key(kVK_Escape))
             check("选中后按 Esc 关闭钉图", PinManager.shared.count == 0 && !pin.isVisible)

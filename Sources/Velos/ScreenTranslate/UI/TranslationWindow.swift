@@ -80,7 +80,7 @@ final class TranslationWindow: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        NSApp.activate()
+        NSApp.takeFront()
         window.orderFrontRegardless()
         window.makeKey()
         Log.capture.notice("截屏翻译：结果窗口显示 \(Int(self.window.frame.width))×\(Int(self.window.frame.height))，译文\(self.model.status == .done ? "已就绪" : "还在翻译", privacy: .public)")

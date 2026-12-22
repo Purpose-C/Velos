@@ -36,7 +36,7 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
     /// 这次按下空格打开的预览出来的时刻（按住看：松开时关）；nil 表示这次按下不是打开
     private var openedAt: Date?
     /// 打开预览前在前台的 App：关上后把焦点还回去
-    private var previousApp: NSRunningApplication?
+    private var frontmost: FrontmostAppGuard?
 
     var isOpen: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
 
@@ -104,9 +104,9 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
         self.urls = urls
         self.entries = entries
         editedBaseline = Dictionary(urls.map { ($0, Self.modificationDate($0)) }, uniquingKeysWith: { first, _ in first })
-        if !NSApp.isActive {
-            previousApp = NSWorkspace.shared.frontmostApplication
-            NSApp.activate()
+        if !FrontmostAppGuard.isFrontmost {
+            frontmost = FrontmostAppGuard()
+            NSApp.takeFront()
         }
         // 快速查看按响应链找谁来提供内容；Velos 没有焦点窗口时问到 AppDelegate，它转给这里
         panel.updateController()
@@ -129,10 +129,8 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
         saveEdits()
         // 看完：绳子多等几秒再收
         ClotheslineController.shared.lingerAfterAction()
-        if let previousApp, !previousApp.isTerminated {
-            previousApp.activate()
-        }
-        previousApp = nil
+        frontmost?.restorePreviousApp()   // 看的时候自己切到了别的 App：不抢回来
+        frontmost = nil
         updateSpaceKey()
     }
 

@@ -28,12 +28,16 @@ enum DebugFeatureTest {
             prefs.recordSystemAudio = false
             prefs.recordMicrophone = false
 
-            testStaleFileCleanup(check)
-            testHotkeys(check)
-            await testSettingsWindow(check)
-            await testHotkeyRecorder(check, dir: dir)
-            // VELOS_FEATURETEST_ONLY=hotkeys：只测快捷键（不弹出选区、不录制，不打扰正在使用电脑的人）
-            if ProcessInfo.processInfo.environment["VELOS_FEATURETEST_ONLY"] != "hotkeys" {
+            // VELOS_FEATURETEST_ONLY=hotkeys：只测快捷键（不弹出选区、不录制，不打扰正在使用电脑的人）；=pins：只测钉图的捏合（几秒）
+            let only = ProcessInfo.processInfo.environment["VELOS_FEATURETEST_ONLY"]
+            if only != "hotkeys" { await testPinPinch(check) }   // 放在最前面：这时前台还是别的 App
+            if only != "pins" {
+                testStaleFileCleanup(check)
+                testHotkeys(check)
+                await testSettingsWindow(check)
+                await testHotkeyRecorder(check, dir: dir)
+            }
+            if only == nil {
                 testMenuBarIcon(check)
                 prefs.clotheslineEnabled = false   // 录完显示角落缩略图（开着晾衣绳时挂到绳上，没有缩略图）
                 await testCountdown(check, dir: dir)
@@ -60,6 +64,135 @@ enum DebugFeatureTest {
     private static func key(_ code: Int, _ flags: NSEvent.ModifierFlags = [], _ chars: String = "", window: Int = 0) -> NSEvent {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window, context: nil,
                          characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(code))!
+    }
+
+    /// 等到条件成立（最多 seconds 秒），返回等了多久（毫秒）；没等到返回 nil
+    private static func wait(_ seconds: Double, until done: () -> Bool) async -> Int? {
+        let start = Date()
+        while !done() {
+            guard Date().timeIntervalSince(start) < seconds else { return nil }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return Int(Date().timeIntervalSince(start) * 1000)
+    }
+
+    /// 触控板事件（在程序里造，只交给 Velos 自己）：阶段 1 开始、2 变化、4 结束、8 取消、128 两指放着没动
+    private static func fingers(_ phase: Int64) -> NSEvent? {
+        let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 0, wheel2: 0, wheel3: 0)
+        event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        return event.flatMap { NSEvent(cgEvent: $0) }
+    }
+
+    private static func pinch(_ amount: Double, _ phase: Int64) -> NSEvent? {
+        guard let event = CGEvent(source: nil), let type = CGEventType(rawValue: 29), let kind = CGEventField(rawValue: 110),
+              let value = CGEventField(rawValue: 113), let phaseField = CGEventField(rawValue: 132) else { return nil }
+        event.type = type
+        event.setIntegerValueField(kind, value: 8)
+        event.setDoubleValueField(value, value: amount)
+        event.setIntegerValueField(phaseField, value: phase)
+        return NSEvent(cgEvent: event)
+    }
+
+    /// 钉图的捏合：别的 App 在前台时，两指放上来就借前台、捏合缩放、松手后还回去。
+    /// （右键菜单开着时不还，见单元测试 PinchRouterTests）
+    private static func testPinPinch(_ check: DebugUITest.Checks) async {
+        func front() -> NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
+        guard let other = front(), other != .current else { return check("钉图捏合：开始时别的 App 在前台", false) }
+        // 钉在指针下面：捏合给指针下面的那张
+        let mouse = NSEvent.mouseLocation, source = CGRect(x: mouse.x - 240, y: mouse.y - 180, width: 480, height: 360)
+        guard let pin = PinManager.shared.pin(CapturedImage(image: DebugUITest.tinyImage(width: 480, height: 360), scale: 1, sourceRect: source)),
+              let view = pin.contentView as? PinView else { return check("钉图捏合：钉上", false) }
+        defer { pin.close() }
+        func state() -> String { "前台 \(front() == .current ? "Velos" : "别的")，选中 \(pin.isKeyWindow)，激活 \(NSApp.isActive)" }
+        func lay(_ phase: Int64) { if let event = fingers(phase) { view.scrollWheel(with: event) } }
+        func squeeze(_ amount: Double, _ phase: Int64) { if let event = pinch(amount, phase) { NSApp.postEvent(event, atStart: false) } }
+        func switchAway() async -> Bool {
+            if front() == .current { NSApp.yieldActivation(to: other) }
+            other.activate(from: .current, options: [])
+            return await wait(1.5) { front() == other && !pin.isKeyWindow } != nil
+        }
+
+        let shown = await wait(1.5) { front() == .current && pin.isKeyWindow }
+        check("（记录）从后台启动后直接钉上", true, "\(shown.map { "\($0) 毫秒" } ?? "没切到前台")；\(state())")
+        if shown == nil {   // 后台启动的 App 第一次可能抢不到前台：再试一次，凑出「Velos 在前台」的起点
+            NSApp.activate()
+            pin.makeKey()
+            _ = await wait(1.5) { front() == .current && pin.isKeyWindow }
+        }
+        check("切到别的 App 后钉图不再选中", await switchAway(), state())
+        // 开着编辑窗口、被别的 App 挡在后面：借前台时它不能跳到前面来。只数前面有几个窗口，不看内容
+        let small = CapturedImage(image: DebugUITest.tinyImage(width: 480, height: 360), scale: 1, sourceRect: source)
+        let editor = AnnotationEditorWindowController.open(small)?.debugWindow
+        _ = await wait(1.5) { front() == .current && editor?.isKeyWindow == true }
+        _ = await switchAway()
+        func windowsAboveEditor() -> Int {
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            return list.prefix { ($0[kCGWindowNumber as String] as? Int) != editor?.windowNumber }
+                .count { ($0[kCGWindowLayer as String] as? Int) == 0 }
+        }
+        try? await Task.sleep(for: .seconds(3))   // 在后台待一阵，更像平时用的时候
+        let above = windowsAboveEditor()
+
+        for round in 1...3 {
+            lay(128)
+            let borrowed = await wait(1) { front() == .current && pin.isKeyWindow }
+            check("第 \(round) 次：两指放在钉图上就借到前台，不亮选中边框", borrowed != nil && !view.isSelected, "\(borrowed ?? -1) 毫秒；\(state())")
+            if round == 1 { check("借前台时，开着的编辑窗口没有跳到前面", windowsAboveEditor() == above, "\(above) → \(windowsAboveEditor())") }
+            lay(8)
+            let before = pin.frame.width
+            squeeze(0, 1)
+            for _ in 0..<5 { squeeze(round == 2 ? -0.06 : 0.06, 2) }
+            let zoomed = await wait(1) { abs(pin.frame.width - before) > before * 0.2 }
+            check("第 \(round) 次：捏合缩放", zoomed != nil, "\(before) → \(pin.frame.width)")
+            squeeze(0, 4)
+            let returned = await wait(1.5) { front() == other && !pin.isKeyWindow }
+            check("第 \(round) 次：松手后前台还给原来的 App，钉图不再选中", returned != nil, "\(returned ?? -1) 毫秒；\(state())")
+            if returned == nil { _ = await switchAway() }
+        }
+
+        // 放一下就拿开：前台可能还没切过来，也要还回去
+        lay(128)
+        lay(8)
+        try? await Task.sleep(for: .milliseconds(1100))
+        check("两指放一下就拿开：前台还是原来的 App", front() == other && !pin.isKeyWindow, state())
+
+        // 借着的时候按 Esc：是打给原来的 App 的，不能把钉图关了
+        lay(128)
+        _ = await wait(1) { front() == .current && pin.isKeyWindow }
+        if let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: pin.windowNumber,
+                                         context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
+            NSApp.postEvent(escape, atStart: false)
+        }
+        let quick = await wait(1) { front() == other }
+        check("借着的时候按键：马上还回去，钉图还在", quick != nil && pin.isVisible, "\(quick ?? -1) 毫秒")
+        editor?.close()
+        pin.close()
+
+        // 关掉窗口后，键盘回到原来在用的 App（不用再点一下）
+        for name in ["钉图", "编辑窗口"] {
+            _ = await wait(1.5) { front() == other }
+            let window: NSWindow?
+            if name == "钉图" {
+                window = PinManager.shared.pin(small)
+            } else {
+                window = AnnotationEditorWindowController.open(small)?.debugWindow
+            }
+            let opened = await wait(1.5) { front() == .current && window?.isKeyWindow == true }
+            window?.close()
+            let back = await wait(1) { front() == other }
+            check("\(name)关掉后，前台回到原来的 App", opened != nil && back != nil, "打开 \(opened ?? -1) 毫秒，回去 \(back ?? -1) 毫秒")
+        }
+
+        // 编辑窗口里点「钉图」：窗口关了，新钉的那张接过键盘，不能被还掉
+        let controller = AnnotationEditorWindowController.open(small)
+        _ = await wait(1.5) { front() == .current && controller?.debugWindow.isKeyWindow == true }
+        controller?.perform(.pin)
+        try? await Task.sleep(for: .milliseconds(400))
+        let pinned = NSApp.keyWindow as? PinWindow
+        check("编辑窗口里点「钉图」：新钉的那张是选中的", front() == .current && (pinned?.contentView as? PinView)?.isSelected == true, "前台 \(front() == .current)")
+        pinned?.close()
+        check("再关掉它，前台回到原来的 App", await wait(1) { front() == other } != nil)
     }
 
     /// 设置窗口：左侧栏目、右侧内容；切换栏目时窗口位置和大小都不变（不跳动）

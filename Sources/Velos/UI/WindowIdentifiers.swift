@@ -22,7 +22,7 @@ extension NSWindow {
     /// 不设置为一直置顶：之后点别的 App，它照常退到后面
     func bringToFront() {
         if isMiniaturized { deminiaturize(nil) }
-        NSApp.activate()
+        NSApp.takeFront()
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
     }

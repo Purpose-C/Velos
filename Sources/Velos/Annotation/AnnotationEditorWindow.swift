@@ -328,6 +328,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         Self.openEditors.removeAll { $0 === self }
         onDiscard?()
         onDiscard = nil
+        FrontmostAppGuard.returnAfterClosing(window)
     }
 
     #if DEBUG

@@ -9,6 +9,12 @@ final class PinManager {
     private var windows: [PinWindow] = []
     private var closeTokens: [ObjectIdentifier: NSObjectProtocol] = [:]
 
+    /// 把触控板的捏合送到指针下面的钉图
+    private(set) lazy var pinches = PinchRouter(pinUnderPointer: { [weak self] in
+        let number = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+        return self?.windows.first { $0.windowNumber == number }
+    })
+
     private init() {}
 
     /// 钉图窗口的编号，截图时用来把它们从「排除列表」中拿掉
@@ -32,16 +38,16 @@ final class PinManager {
         let window = PinWindow(capture: capture, image: image, frame: frame,
                                longAxis: PinView.longAxis(for: size, visible: screen.visibleFrame.size))
         windows.append(window)
+        pinches.isRunning = true
         // 关闭时移出列表（窗口和整张图随之释放），并注销这个通知
-        let id = ObjectIdentifier(window)
-        closeTokens[id] = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
-                                                                 object: window, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.didClose(id) }
+        closeTokens[ObjectIdentifier(window)] = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self, weak window] _ in
+            MainActor.assumeIsolated { if let window { self?.willClose(window) } }
         }
         window.orderFrontRegardless()
         // 钉上就选中：显示杏色边框，可以直接拖动、拖边缘调整大小，按 Esc 就能关。
         // Velos 要在前台：macOS 只让前台 App 改鼠标指针（边缘上的小三角）、收键盘（Esc）
-        NSApp.activate()
+        NSApp.takeFront()
         window.makeKey()
         return window
     }
@@ -77,9 +83,12 @@ final class PinManager {
         return factor < 1 || !onScreen ? centered(fitted) : inPlace(fitted)
     }
 
-    private func didClose(_ id: ObjectIdentifier) {
-        windows.removeAll { ObjectIdentifier($0) == id }
-        if let token = closeTokens.removeValue(forKey: id) {
+    private func willClose(_ window: PinWindow) {
+        windows.removeAll { $0 === window }
+        pinches.giveBack(after: 0)
+        FrontmostAppGuard.returnAfterClosing(window)
+        if windows.isEmpty { pinches.isRunning = false }
+        if let token = closeTokens.removeValue(forKey: ObjectIdentifier(window)) {
             NotificationCenter.default.removeObserver(token)
         }
     }
