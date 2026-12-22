@@ -39,12 +39,13 @@ import Testing
         let zoom = makeZoomView(image: CGSize(width: 600, height: 400), view: CGSize(width: 660, height: 460))
         zoom.maxFitMagnification = 2   // 原图比显示的大一倍
         #expect(zoom.magnification == 1 && zoom.minMagnification == 1)
-        // 一点一点往里拉、再往外拉，宽和高各来一遍：不冒出滚动条，也不切掉边
+        // 一点一点往里拉、再往外拉，宽和高各来一遍：不冒出滚动条，也不切掉边，一直在正中间
         let steps = Array(stride(from: 660, through: 300, by: -7)) + Array(stride(from: 303, through: 1200, by: 7))
         for size in steps.map({ CGSize(width: $0, height: 460) }) + steps.map({ CGSize(width: 660, height: $0) }) {
             zoom.setFrameSize(size)
             let visible = zoom.contentView.documentVisibleRect
             #expect(visible.width > 659.9 && visible.height > 459.9, "\(size) 时只看得见 \(visible)")
+            #expect(abs(visible.midX - 330) < 1 && abs(visible.midY - 230) < 1, "\(size) 时没居中 \(visible)")
         }
         zoom.setFrameSize(CGSize(width: 660, height: 460))
         #expect(zoom.magnification == 1)
@@ -74,6 +75,12 @@ import Testing
         #expect(zoom.magnification == 1.25)
         zoom.zoomToFit()
         #expect(abs(zoom.magnification - 500.0 / 660) < 0.001)
+        // 窗口比图片大时按 ⌘0：图片在正中间
+        zoom.setFrameSize(CGSize(width: 1000, height: 900))
+        zoom.zoom(by: 2)
+        zoom.zoomToFit()
+        let visible = zoom.contentView.documentVisibleRect
+        #expect(zoom.magnification == 1 && abs(visible.midX - 330) < 1 && abs(visible.midY - 230) < 1, "\(visible)")
     }
 }
 

@@ -59,13 +59,11 @@ final class EditorZoomView: NSScrollView {
     /// 窗口大小变了：没手动缩放过就跟着缩放；图片比窗口小时保持居中。
     /// 看到的最上面一行不动（画布的原点在左下角，系统保持的是最下面一行）：长截图拉矮窗口时还停在原来的地方
     override func setFrameSize(_ newSize: NSSize) {
-        let top = contentView.documentVisibleRect.maxY
+        let top = contentView.bounds.maxY
         super.setFrameSize(newSize)
         updateMinimum()
         fitToWindowIfFollowing()
-        let visible = contentView.documentVisibleRect
-        contentView.scroll(to: CGPoint(x: visible.minX, y: top - visible.height))
-        reflectScrolledClipView(contentView)
+        scroll(to: CGPoint(x: contentView.bounds.minX, y: top - contentView.bounds.height))
     }
 
     /// 整张图（连同四周边距）都看得见的放大倍数。这时没有滚动条，按整个滚动视图算
@@ -105,9 +103,10 @@ final class EditorZoomView: NSScrollView {
         onScaleChange?()
     }
 
-    /// 让 clip 重新约束一次位置（CenteringClipView 会把比窗口小的图片放到中间）
-    private func recenter() {
-        contentView.scroll(to: contentView.bounds.origin)
+    /// 滚到这里；图片比窗口小的方向放在正中间（系统的 scroll(to:) 不会，要先约束一次）
+    private func scroll(to origin: CGPoint) {
+        let wanted = CGRect(origin: origin, size: contentView.bounds.size)
+        contentView.scroll(to: contentView.constrainBoundsRect(wanted).origin)
         reflectScrolledClipView(contentView)
     }
 
@@ -156,7 +155,6 @@ final class EditorZoomView: NSScrollView {
         followsWindowSize = true
         magnification = 1
         fitToWindowIfFollowing()
-        recenter()
         scrollToStart()
         onScaleChange?()
         onZoom?()
@@ -164,10 +162,8 @@ final class EditorZoomView: NSScrollView {
 
     /// 回到图的开头（左上角）：画布的坐标原点在左下角，要滚到最上面
     func scrollToStart() {
-        guard let canvas = documentView else { return }
-        let visible = contentView.documentVisibleRect
-        contentView.scroll(to: CGPoint(x: canvas.bounds.minX, y: max(canvas.bounds.minY, canvas.bounds.maxY - visible.height)))
-        reflectScrolledClipView(contentView)
+        guard let desk = documentView else { return }
+        scroll(to: CGPoint(x: 0, y: desk.frame.height - contentView.bounds.height))
     }
 
     /// 双指捏合结束
