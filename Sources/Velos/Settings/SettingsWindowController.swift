@@ -35,7 +35,7 @@ final class SettingsSelection: ObservableObject {
     @Published var hovered: SettingsTab?
 }
 
-/// 设置窗口：深色的系统玻璃（和截图工具栏一套）。左侧是栏目，右侧是对应的设置。
+/// 设置窗口：浅色的玻璃（和截图工具栏一套）。左侧是栏目，右侧是对应的设置。
 /// 窗口大小固定，切换栏目时窗口不变（内容多的页面在右侧滚动），不会跳动。
 /// 窗口按需创建，关闭后整个控制器释放，不常驻内存。
 @MainActor
@@ -128,7 +128,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     #endif
 }
 
-/// 左侧栏目 + 右侧设置：整扇窗是一块深色玻璃，左边是栏目，右边是一组组半透明卡片
+/// 左侧栏目 + 右侧设置：整扇窗是一块浅色玻璃，左边是栏目，右边是一组组半透明卡片
 private struct SettingsRootView: View {
     @ObservedObject var selection: SettingsSelection
     let onSelect: (SettingsTab) -> Void

@@ -1,8 +1,8 @@
 import AppKit
 
-// 截图工具栏、录屏条、下拉菜单、缩略图共用的样子：系统的液态玻璃，只有深色一种，不跟着系统变浅。
+// 截图工具栏、录屏条、下拉菜单、缩略图共用的样子：浅色的液态玻璃（着色器见 LiquidGlass 文件夹），不跟着系统变深。
 // - 一组按钮一块胶囊形的玻璃，组和组之间空开，不画分隔线
-// - 图标和文字是白色；选中的是一块暗的圆角方块 + 杏色图标，换选中项时滑过去，不回弹
+// - 图标和文字是深灰色；选中的是一块白的圆角方块 + 深杏色图标，换选中项时滑过去，不回弹
 // - 只有「完成」（杏色）、「开始录制」「停止」（珊瑚红）带颜色
 
 // MARK: - 配色
@@ -11,8 +11,8 @@ import AppKit
 enum Palette {
     /// 杏色：「完成」、选区、拉条、开着的开关
     static let accent = NSColor(srgbRed: 0.96, green: 0.58, blue: 0.36, alpha: 1)
-    /// 亮一点的杏色：深色玻璃上选中的图标和文字
-    static let accentInk = NSColor(srgbRed: 1, green: 0.70, blue: 0.48, alpha: 1)
+    /// 深一点的杏色：浅色玻璃上选中的图标和文字
+    static let accentInk = NSColor(srgbRed: 0.76, green: 0.34, blue: 0.12, alpha: 1)
     /// 深一点的杏色：自绘光标的细边，浅色背景上也有清楚的轮廓
     static let accentEdge = NSColor(srgbRed: 0.80, green: 0.42, blue: 0.22, alpha: 1)
     /// 浅杏色和它的细边：调整大小光标里朝里的那个小三角
@@ -23,20 +23,22 @@ enum Palette {
     /// 珊瑚红：「开始录制」「停止」、录屏的选区
     static let hot = NSColor(srgbRed: 0.93, green: 0.37, blue: 0.30, alpha: 1)
 
-    /// 垫在玻璃下面的暗色：后面是一张白纸时，白色的图标和文字也看得清
-    static let glass = NSColor(white: 0, alpha: 0.6)
+    /// 玻璃自己的白：后面是深色画面时，深灰的图标和文字也看得清
+    static let glass = NSColor(white: 1, alpha: 0.66)
+    /// 设置、翻译窗口里的普通按钮
+    static let button = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
     /// 图标和文字
-    static let ink = NSColor(white: 1, alpha: 0.92)
-    static let secondaryInk = NSColor(white: 1, alpha: 0.6)
-    static let disabledInk = NSColor(white: 1, alpha: 0.28)
-    /// 选中的圆角方块：比玻璃再暗一块，加一圈细亮边。不用淡白色的块：后面是白纸时杏色的图标看不清
-    static let selection = NSColor(white: 0, alpha: 0.3)
-    static let selectionEdge = NSColor(white: 1, alpha: 0.16)
+    static let ink = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 1)
+    static let secondaryInk = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 0.64)
+    static let disabledInk = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 0.28)
+    /// 选中的圆角方块：比玻璃再白一块，加一圈细边，后面是白纸时也分得出来
+    static let selection = NSColor(white: 1, alpha: 0.85)
+    static let selectionEdge = NSColor(white: 0, alpha: 0.1)
     /// 鼠标悬停、按下的底色
-    static let hover = NSColor(white: 1, alpha: 0.12)
-    static let pressed = NSColor(white: 1, alpha: 0.22)
+    static let hover = NSColor(white: 0, alpha: 0.06)
+    static let pressed = NSColor(white: 0, alpha: 0.12)
     /// 分隔线、拉条的轨道
-    static let separator = NSColor(white: 1, alpha: 0.18)
+    static let separator = NSColor(white: 0, alpha: 0.14)
 }
 
 /// 圆润的字体（数字、字母用 SF Rounded；中文自动回落到苹方）
@@ -49,77 +51,194 @@ func roundedFont(ofSize size: CGFloat, weight: NSFont.Weight, monospacedDigits: 
 }
 
 extension NSAppearance {
-    /// Velos 的窗口都用这个：只有深色一种，不跟随系统
-    static let velos = NSAppearance(named: .darkAqua)
+    /// Velos 的窗口都用这个：只有浅色一种，不跟随系统
+    static let velos = NSAppearance(named: .aqua)
 }
 
 // MARK: - 玻璃
 
-/// 一块玻璃：下面垫一层颜色，上面是系统的液态玻璃。只是底，不接收鼠标，控件盖在它上面。
-/// macOS 26 以前没有液态玻璃，用深色的毛玻璃代替。
+/// 一块玻璃。只是底，不接收鼠标，控件盖在它上面。三种画法，同一套光和影（见 LiquidGlassShader）：
+/// - 带颜色的（「完成」「停止」、设置里的按钮）：自己的颜色
+/// - 后面的画面是 Velos 自己的（截图界面、缩略图、编辑窗口）：边缘把画面弯进来
+/// - 浮在别的 App 上面：拿不到后面的画面，弯折交给系统玻璃，光和影叠在上面
 final class GlassPlate: NSView {
-    private let base = NSView()
-    private let glass: NSView
-    var color: NSColor { didSet { applyColor() } }
+    private let metal = LiquidGlassRenderer.makeLayer()
+    /// 系统玻璃和垫在它下面的颜色，用到时才建
+    private var system: (base: NSView, glass: NSView)?
+    private let blending: NSVisualEffectView.BlendingMode
+    var color: NSColor { didSet { if color != oldValue { redraw() } } }
     /// nil 表示胶囊形（圆角 = 高度的一半）
     private let cornerRadius: CGFloat?
+    /// 上次画的时候在哪、多大：没变就不重画
+    private var drawn: (place: CGRect, scale: CGFloat)?
 
-    /// - Parameter blending: 只有毛玻璃用得到，截图界面用 .withinWindow（虚化下面冻结的画面），
-    ///   录屏界面用 .behindWindow（虚化后面实时的屏幕）；液态玻璃自己会取后面的画面
+    /// - Parameter blending: 截图界面用 .withinWindow，浮在别的 App 上面的用 .behindWindow
     init(color: NSColor = Palette.glass, cornerRadius: CGFloat? = nil, blending: NSVisualEffectView.BlendingMode) {
         self.color = color
         self.cornerRadius = cornerRadius
-        base.wantsLayer = true
-        base.layer?.cornerCurve = .continuous
-        if #available(macOS 26, *) {
-            glass = NSGlassEffectView()
-        } else {
-            let effect = NSVisualEffectView()
-            effect.material = .hudWindow
-            effect.blendingMode = blending
-            effect.state = .active   // 窗口不是焦点时也保持通透
-            effect.wantsLayer = true
-            effect.layer?.masksToBounds = true
-            effect.layer?.cornerCurve = .continuous
-            effect.layer?.borderWidth = 0.5
-            effect.layer?.borderColor = Palette.separator.cgColor
-            glass = effect
-        }
+        self.blending = blending
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        metal.zPosition = 1
+        layer?.addSublayer(metal)
         appearance = .velos
-        // 液态玻璃盖在颜色上面；毛玻璃会把颜色糊掉，要放在颜色下面
-        for view in glass is NSVisualEffectView ? [glass, base] : [base, glass] { addSubview(view) }
-        applyColor()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        applyColor()
-    }
-
-    /// 「完成」这样带颜色的，玻璃自己也染一遍，不然隔着玻璃发闷；半透明的暗色只垫在下面，玻璃保持通透。
-    /// 录屏条、长截图条所在的窗口从来不是当前窗口，系统会把染的颜色褪成灰粉色，也只垫颜色
-    private func applyColor() {
-        base.layer?.backgroundColor = color.cgColor
-        if #available(macOS 26, *), let glass = glass as? NSGlassEffectView {
-            glass.tintColor = color.alphaComponent == 1 && window?.canBecomeKey == true ? color : nil
+        redraw()
+        // 工具栏、标签是整个移动的，自己的 frame 不变，要盯着外面几层
+        NotificationCenter.default.removeObserver(self)
+        guard window != nil else { return }
+        var view: NSView? = superview
+        while let current = view, !(current is GlassBackdrop) {
+            current.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.frameDidChangeNotification, object: current)
+            view = current.superview
         }
     }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        redraw()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        redraw()
+    }
+
+    @objc private func moved() { if backdrop != nil { needsLayout = true } }
+
+    /// 颜色或后面的画面变了：下次布局时重画
+    func redraw() {
+        drawn = nil
+        needsLayout = true
+    }
+
+    private var backdrop: GlassBackdrop? {
+        guard blending == .withinWindow else { return nil }
+        var view = superview
+        while let current = view {
+            if let found = current as? GlassBackdrop { return found }
+            view = current.superview
+        }
+        return nil
+    }
+
+    private var isTinted: Bool { color.alphaComponent == 1 }
 
     override func layout() {
         super.layout()
+        guard bounds.width > 1, bounds.height > 1, let window, !isHiddenOrHasHiddenAncestor else { return }
+        let backdrop = isTinted ? nil : backdrop
+        layoutSystemGlass(needed: LiquidGlassRenderer.shared == nil || (!isTinted && backdrop == nil))
+        guard let renderer = LiquidGlassRenderer.shared else { return }
+        let scale = window.backingScaleFactor
+        let place = backdrop.map { convert(bounds, to: $0) } ?? bounds
+        if let drawn, drawn == (place, scale) { return }
+        drawn = (place, scale)
+
+        // 高的面板（菜单、调色盘）按一排按钮的高度算光和弯折，不然边缘会宽得过分
+        let unit = min(bounds.height, GlassPanel.barHeight) / 120
+        let side = ceil(max(10, unit * 40)), above = side, below = ceil(max(12, unit * 90))
+        let canvas = CGRect(x: -side, y: -below, width: bounds.width + side * 2, height: bounds.height + above + below)
+        let pixels = CGSize(width: (canvas.width * scale).rounded(), height: (canvas.height * scale).rounded())
+        let radius = min(cornerRadius ?? .greatestFiniteMagnitude, bounds.width / 2 - 0.5, bounds.height / 2 - 0.5) / unit
+
+        var u = LiquidGlassUniforms()
+        let space = backdrop?.glassColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        u.color = Self.vector(color)
+        u.surface = SIMD4(0.93, 0.93, 0.93, 1)   // 浅灰：带颜色的玻璃边缘淡进它
+        u.size = SIMD2(Float(pixels.width), Float(pixels.height))
+        u.center = SIMD2(Float((side + bounds.width / 2) / unit), Float((above + bounds.height / 2) / unit))
+        u.half = SIMD2(Float(bounds.width / 2 / unit), Float(bounds.height / 2 / unit))
+        u.unit = Float(unit * scale)
+        u.radius = Float(radius)
+        if cornerRadius != nil {
+            u.bevel = max(min(u.bevel, Float(radius) * 1.2), 2)
+            u.band = 50.4 * 0.35
+        }
+        u.fieldRadius = min(max(u.radius, u.band), Float((min(bounds.width, bounds.height) / 2 - 0.5) / unit))
+        u.blurShift = Float(log2(max(unit * scale / 2.27, 1e-3)))
+
+        var back: MTLTexture?
+        if let backdrop {
+            u.mode = 1
+            u.refract = 44
+            u.dispersion = 0.12
+            u.blurCenter = 0.35
+            u.blurEdge = 2.2
+            // 磨砂：后面是密密麻麻的字时图标也认得清；边缘少糊一点，看得出弯折
+            u.blur = Float(4 / unit)
+            u.blurRim = 0.3
+            u.frost = Float(color.alphaComponent)
+            let source = convert(canvas, to: backdrop)
+            back = renderer.texture(size: pixels, space: space) { context in
+                context.scaleBy(x: scale, y: scale)
+                context.translateBy(x: -source.minX, y: -source.minY)
+                backdrop.drawGlassBackdrop(source, in: context)
+            }
+        } else if !isTinted {
+            u.mode = 2
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        metal.colorspace = space
+        metal.contentsScale = scale
+        metal.frame = canvas
+        metal.drawableSize = pixels
+        renderer.draw(u, back: back, in: metal)
+        CATransaction.commit()
+    }
+
+    private static func vector(_ color: NSColor) -> SIMD4<Float> {
+        let c = color.usingColorSpace(.sRGB) ?? .black
+        return SIMD4(Float(c.redComponent), Float(c.greenComponent), Float(c.blueComponent), Float(c.alphaComponent))
+    }
+
+    /// 系统的液态玻璃，下面垫一层颜色；macOS 26 以前是毛玻璃（会把颜色糊掉，颜色要放在它上面）
+    private func layoutSystemGlass(needed: Bool) {
+        system?.base.isHidden = !needed
+        system?.glass.isHidden = !needed
+        guard needed else { return }
+        if system == nil {
+            let base = NSView()
+            base.wantsLayer = true
+            base.layer?.cornerCurve = .continuous
+            let glass: NSView
+            if #available(macOS 26, *) {
+                glass = NSGlassEffectView()
+            } else {
+                let effect = NSVisualEffectView()
+                effect.material = .popover
+                effect.blendingMode = blending
+                effect.state = .active   // 窗口不是焦点时也保持通透
+                effect.wantsLayer = true
+                effect.layer?.masksToBounds = true
+                effect.layer?.cornerCurve = .continuous
+                glass = effect
+            }
+            // 几乎不透的（设置、翻译窗口的底）颜色也放上面：系统玻璃会把后面的颜色提得很重，字多的窗口显脏
+            let colorOnTop = glass is NSVisualEffectView || color.alphaComponent > 0.75
+            for view in colorOnTop ? [glass, base] : [base, glass] { addSubview(view) }
+            system = (base, glass)
+        }
+        guard let system else { return }
         let radius = cornerRadius ?? bounds.height / 2
-        base.frame = bounds
-        base.layer?.cornerRadius = radius
-        glass.frame = bounds
-        if #available(macOS 26, *), let glass = glass as? NSGlassEffectView {
+        system.base.layer?.backgroundColor = color.cgColor
+        system.base.layer?.cornerRadius = radius
+        system.base.frame = bounds
+        system.glass.frame = bounds
+        if #available(macOS 26, *), let glass = system.glass as? NSGlassEffectView {
             glass.cornerRadius = radius
         } else {
-            glass.layer?.cornerRadius = radius
+            system.glass.layer?.cornerRadius = radius
         }
     }
 }
@@ -147,7 +266,7 @@ final class GlassPanel: NSView {
         self.blending = blending
         super.init(frame: .zero)
         wantsLayer = true
-        appearance = .velos   // 面板里的输入框、文字也用深色的
+        appearance = .velos   // 面板里的输入框、文字也用浅色的
         layer?.masksToBounds = false
     }
 

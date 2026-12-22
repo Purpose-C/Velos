@@ -5,7 +5,7 @@ import AppKit
 /// - 录屏：单击预览播放；左下角显示时长；悬停按钮：关闭、移到废纸篓、导出 GIF、拷贝文件、在访达中显示
 /// - GIF：单击用默认的看图 App 打开；悬停按钮与录屏相同（没有「导出 GIF」）
 /// - 拖拽：把文件拖进聊天、邮件、访达等任何 App
-final class ThumbnailView: NSView, NSDraggingSource {
+final class ThumbnailView: NSView, NSDraggingSource, GlassBackdrop {
     enum Kind: Equatable {
         case screenshot
         case recording(duration: TimeInterval)
@@ -43,6 +43,17 @@ final class ThumbnailView: NSView, NSDraggingSource {
     private var trackingArea: NSTrackingArea?
     private var mouseDownPoint: CGPoint?
     private var isDragging = false
+
+    var glassColorSpace: CGColorSpace { previewImage.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)! }
+
+    /// 和 imageLayer 一样：铺满、多出来的裁掉
+    func drawGlassBackdrop(_ rect: CGRect, in context: CGContext) {
+        let size = CGSize(width: previewImage.width, height: previewImage.height)
+        let fill = max(bounds.width / size.width, bounds.height / size.height)
+        context.interpolationQuality = .high
+        context.draw(previewImage, in: CGRect(x: bounds.midX - size.width * fill / 2, y: bounds.midY - size.height * fill / 2,
+                                              width: size.width * fill, height: size.height * fill))
+    }
 
     init(image: CGImage, size: CGSize, scale: CGFloat, kind: Kind = .screenshot) {
         previewImage = image

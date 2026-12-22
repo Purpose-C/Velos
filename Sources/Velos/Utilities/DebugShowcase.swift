@@ -299,7 +299,7 @@ enum DebugShowcase {
 
     /// 只拍设置窗口（用 ScreenCaptureKit 拍 Velos 自己的窗口，能看到真实的玻璃效果）。
     /// 窗口后面垫一张合成的演示桌面，玻璃透出来的只有它，不会拍到真实屏幕内容。
-    /// 用法：open --env VELOS_SETTINGS_SHOTS=/输出目录 build/Velos.app（设置窗口固定是深色）
+    /// 用法：open --env VELOS_SETTINGS_SHOTS=/输出目录 build/Velos.app（设置窗口固定是浅色）
     static func runSettingsShotsIfRequested() {
         guard let path = ProcessInfo.processInfo.environment["VELOS_SETTINGS_SHOTS"] else { return }
         let dir = URL(fileURLWithPath: path, isDirectory: true)

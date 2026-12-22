@@ -27,7 +27,7 @@ final class EditorZoomView: NSScrollView {
     }
 
     /// 图片下面的「桌面」：中性的深灰，不影响看图片的颜色
-    static let deskColor = NSColor(white: 0.14, alpha: 1)
+    static let deskColor = NSColor(srgbRed: 0.93, green: 0.93, blue: 0.94, alpha: 1)
 
     /// - Parameter canvas: 图片画布；外面包一层四周留边距的「桌面」，缩小到比窗口还小时居中
     init(frame: CGRect, canvas: NSView, maxMagnification: CGFloat) {
@@ -294,7 +294,7 @@ final class DeskScroller: NSScroller {
         let rect = vertical
             ? CGRect(x: knob.midX - thickness / 2, y: knob.minY + 3, width: thickness, height: knob.height - 6)
             : CGRect(x: knob.minX + 3, y: knob.midY - thickness / 2, width: knob.width - 6, height: thickness)
-        NSColor(white: 1, alpha: hovering ? 0.5 : 0.3).setFill()
+        NSColor(white: 0, alpha: hovering ? 0.45 : 0.25).setFill()
         NSBezierPath(roundedRect: rect, xRadius: thickness / 2, yRadius: thickness / 2).fill()
     }
 
@@ -306,4 +306,14 @@ final class DeskScroller: NSScroller {
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
+}
+
+/// 编辑窗口的底：纯色的「桌面」，工具栏的玻璃后面就是它
+final class EditorBackdrop: NSView, GlassBackdrop {
+    var glassColorSpace: CGColorSpace { CGColorSpace(name: CGColorSpace.sRGB)! }
+
+    func drawGlassBackdrop(_ rect: CGRect, in context: CGContext) {
+        context.setFillColor(EditorZoomView.deskColor.cgColor)
+        context.fill(rect)
+    }
 }

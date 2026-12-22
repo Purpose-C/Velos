@@ -178,6 +178,7 @@ final class AnnotationToolbar: NSView {
     func update(tool: AnnotationTool?, style: AnnotationStyle, canUndo: Bool, canRedo: Bool,
                 selectionTool: AnnotationTool? = nil, canLongCapture: Bool = true) {
         for (t, button) in toolButtons { button.isSelected = t == tool }
+        selection.contents = { [weak self] in self.map { Array($0.toolButtons.values) } ?? [] }
         // 第一次刷新时直接放好，不播动画
         selection.move(to: tool.flatMap { toolButtons[$0]?.frame }, animated: selectionPlaced)
         selectionPlaced = true

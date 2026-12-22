@@ -138,51 +138,6 @@ final class ToolbarButton: PanelControl {
     }
 }
 
-/// 标出选中项的圆角方块：换选中项时滑过去（一下子出发、慢慢停下，不回弹），从无到有、从有到无时淡入淡出。
-/// 垫在按钮下面，不接收鼠标
-final class SlidingSelection: NSView {
-    static let cornerRadius: CGFloat = 9
-
-    init() {
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.backgroundColor = Palette.selection.cgColor
-        layer?.borderColor = Palette.selectionEdge.cgColor
-        layer?.borderWidth = 1
-        layer?.cornerRadius = Self.cornerRadius
-        layer?.cornerCurve = .continuous
-        alphaValue = 0
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    /// 移到 rect（和按钮的 frame 同一个坐标）；nil 表示没有选中项
-    func move(to rect: CGRect?, animated: Bool = true) {
-        guard let layer else { return }
-        // 从现在看到的样子接着走：滑到一半又换了选中项时不跳
-        let now = layer.presentation() ?? layer
-        let x = now.position.x, opacity = now.opacity
-        let slides = rect != nil && opacity > 0
-        if let rect { frame = rect }
-        alphaValue = rect == nil ? 0 : 1
-        layer.removeAnimation(forKey: Self.animationKey)
-        guard animated, !Motion.isReduced else { return }
-        let animation = CABasicAnimation(keyPath: slides ? "position.x" : "opacity")
-        animation.fromValue = slides ? x : opacity
-        animation.duration = slides ? Motion.slideDuration : 0.15
-        animation.timingFunction = Motion.slideCurve
-        layer.add(animation, forKey: Self.animationKey)
-    }
-
-    private static let animationKey = "选中项"
-
-    #if DEBUG
-    var debugIsMoving: Bool { layer?.animation(forKey: Self.animationKey) != nil }
-    #endif
-}
-
 /// 带颜色的胶囊按钮（图标 + 白字）：「完成」杏色、「开始录制」「停止」珊瑚红。自己就是一块玻璃
 final class PillButton: PanelControl {
     var title: String { didSet { label.needsDisplay = true } }
@@ -250,25 +205,32 @@ final class PillButton: PanelControl {
     }
 }
 
-/// 分段选择（帧率 30 / 60）：和标注工具一样，选中的那一段是会滑动的圆角方块 + 杏色的字
+/// 分段选择（帧率 30 / 60、设置里的选项）：和标注工具一样，选中的那一段是会滑动的玻璃 + 杏色的字
 final class SegmentedPill: PanelControl {
     let titles: [String]
     var selectedIndex = 0 {
         didSet {
             guard selectedIndex != oldValue else { return }
-            selection.move(to: segmentRect(selectedIndex), animated: window != nil)
             labels.needsDisplay = true
+            selection.move(to: segmentRect(selectedIndex), animated: window != nil)
         }
     }
     var onSelect: ((Int) -> Void)?
-    private let selection = SlidingSelection()
+    private let selection: SlidingSelection
+    private let fontSize: CGFloat
     /// 文字单独一层，盖在选中块上面
     private let labels = OverlayDrawing()
 
-    init(titles: [String], help: String) {
+    init(titles: [String], help: String?, fontSize: CGFloat = 13, isCapsule: Bool = false) {
         self.titles = titles
+        self.fontSize = fontSize
+        var style = SlidingSelection.Style()
+        if isCapsule { style.cornerRadius = nil }
+        selection = SlidingSelection(style: style)
         super.init(frame: .zero)
         toolTip = help
+        labels.wantsLayer = true
+        selection.contents = { [weak self] in self.map { [$0.labels] } ?? [] }
         addSubview(selection)
         labels.drawing = { [weak self] in self?.drawTitles() }
         addSubview(labels)
@@ -278,6 +240,7 @@ final class SegmentedPill: PanelControl {
 
     override func layout() {
         super.layout()
+        guard labels.frame != bounds else { return }
         labels.frame = bounds
         selection.move(to: segmentRect(selectedIndex), animated: false)
     }
@@ -304,7 +267,7 @@ final class SegmentedPill: PanelControl {
         for (index, title) in titles.enumerated() {
             let segment = segmentRect(index)
             let text = NSAttributedString(string: title, attributes: [
-                .font: roundedFont(ofSize: 13, weight: .semibold),
+                .font: roundedFont(ofSize: fontSize, weight: .semibold),
                 .foregroundColor: index == selectedIndex ? Palette.accentInk : Palette.ink,
             ])
             let size = text.size()

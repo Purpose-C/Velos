@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.makeMainMenu()
         FrontmostAppGuard.startTracking()
+        LiquidGlassRenderer.warmUp()
         // 设置进程（见 SettingsProcess）：只显示设置窗口，不注册快捷键、不显示菜单栏图标，什么别的都不做
         if SettingsProcess.isSettingsProcess {
             PermissionManager.shared.refresh()

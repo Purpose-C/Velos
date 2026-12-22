@@ -103,7 +103,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.editor = self
-        let content = NSView(frame: CGRect(origin: .zero, size: contentSize))
+        let content = EditorBackdrop(frame: CGRect(origin: .zero, size: contentSize))
         zoomView.setFrameOrigin(CGPoint(x: ((contentSize.width - viewSize.width) / 2).rounded(),
                                         y: toolbarArea))
         // 窗口可以拖边缘调整大小、用绿色按钮缩放：图片区域跟着窗口变大变小（工具栏在 windowDidResize 里重新居中）

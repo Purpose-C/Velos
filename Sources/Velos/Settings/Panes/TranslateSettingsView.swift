@@ -181,7 +181,7 @@ private struct OnlineEngineRows: View {
                     }
                     .textFieldStyle(.plain)
                     .overlay(alignment: .leading) {
-                        // 不用系统的占位字：它在深色玻璃上太淡，也不让改颜色
+                        // 不用系统的占位字：它在玻璃上太淡，也不让改颜色
                         if text.wrappedValue.isEmpty {
                             Text(saved ? "已保存" : field.placeholder)
                                 .foregroundStyle(Color.inkSecondary)

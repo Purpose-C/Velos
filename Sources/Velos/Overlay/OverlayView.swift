@@ -2,9 +2,11 @@ import AppKit
 
 /// 遮罩窗口的内容：冻结的底图 + 暗色蒙版 + 区域边框 + 控制点 + 尺寸标签。
 /// 全部用 Core Animation 图层绘制，状态变化时关闭隐式动画，切换模式即时生效。
-final class OverlayView: NSView {
+final class OverlayView: NSView, GlassBackdrop {
     weak var handler: OverlayEventHandler?
 
+    private let image: CGImage?
+    private weak var annotationLayer: CALayer?
     private let imageLayer = CALayer()
     private let dimLayer = CAShapeLayer()
     private let borderLayer = CAShapeLayer()
@@ -29,6 +31,7 @@ final class OverlayView: NSView {
     ///   - scale: 每点像素数，需与这块屏幕的 backingScaleFactor 一致
     init(frame: NSRect, image: CGImage?, scale: CGFloat, accent: NSColor) {
         // 截图界面虚化冻结的画面；录屏界面（没有底图）虚化后面实时的屏幕
+        self.image = image
         sizeLabel = PillLabel(padding: NSSize(width: 9, height: 3), blending: image == nil ? .behindWindow : .withinWindow)
         super.init(frame: frame)
         wantsLayer = true
@@ -77,9 +80,34 @@ final class OverlayView: NSView {
     /// 标注图层放在底图之上、蒙版之下：选区外的标注会和底图一起被压暗
     func installAnnotationLayer(_ annotationLayer: CALayer) {
         guard annotationLayer.superlayer !== layer else { return }
+        self.annotationLayer = annotationLayer
         annotationLayer.removeFromSuperlayer()
         annotationLayer.frame = bounds
         layer?.insertSublayer(annotationLayer, above: imageLayer)
+    }
+
+    // MARK: - 玻璃后面的画面
+
+    var glassColorSpace: CGColorSpace { image?.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)! }
+
+    func drawGlassBackdrop(_ rect: CGRect, in context: CGContext) {
+        guard let image else { return }
+        let scale = CGFloat(image.width) / bounds.width
+        let area = rect.intersection(bounds).insetBy(dx: -1, dy: -1).integral.intersection(bounds)
+        let source = CGRect(x: area.minX * scale, y: (bounds.maxY - area.maxY) * scale, width: area.width * scale, height: area.height * scale)
+        guard !area.isEmpty, let crop = image.cropping(to: source) else { return }
+        context.draw(crop, in: area)
+        if let annotationLayer {
+            context.saveGState()
+            context.clip(to: area)
+            annotationLayer.render(in: context)
+            context.restoreGState()
+        }
+        if let path = dimLayer.path, let color = dimLayer.fillColor {
+            context.addPath(path)
+            context.setFillColor(color)
+            context.fillPath(using: .evenOdd)
+        }
     }
 
     // MARK: - 状态
@@ -132,6 +160,7 @@ final class OverlayView: NSView {
             dimLayer.path = dim
         }
         placeAccessory()
+        if image != nil { refreshGlass() }
     }
 
     /// 小控件放在尺寸标签右边、同一行；放不下时换到标签下面一行
