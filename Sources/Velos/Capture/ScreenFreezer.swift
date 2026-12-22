@@ -61,10 +61,8 @@ enum ScreenFreezer {
         try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     }
 
-    /// 标记「普通窗口」的 identifier：设置、标注编辑、视频预览。
-    /// 它们和其他 App 的窗口一样，可以被截图、录屏、截屏翻译截到（也能悬停识别、单击选中）。
-
-    /// 可以被截到的 Velos 窗口：上面那些普通窗口 + 钉图（用户钉在屏幕上的内容，与 Snipaste 一致）+ 设置窗口
+    /// 可以被截到的 Velos 窗口：编辑窗口、视频预览这些普通窗口（见 velosCapturable）、钉图（与 Snipaste 一致）、设置窗口。
+    /// 它们和其他 App 的窗口一样，能被截图、录屏、截屏翻译截到，也能悬停识别、单击选中
     static var capturableOwnWindows: Set<CGWindowID> {
         let normal = NSApp.windows.filter { $0.identifier == .velosCapturable && $0.isVisible && $0.windowNumber > 0 }
         return Set(normal.map { CGWindowID($0.windowNumber) }).union(PinManager.shared.windowNumbers).union(settingsWindows)

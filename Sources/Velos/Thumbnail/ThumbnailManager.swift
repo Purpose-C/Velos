@@ -117,7 +117,7 @@ final class ThumbnailManager {
         view.onOpen = { [weak self, weak entry] in
             // 单击：预览播放
             guard let entry else { return }
-            VideoPreviewWindowController.show(url, videoSize: videoSize, on: screen)
+            VideoPreviewWindowController.show(url, videoSize: videoSize)
             self?.dismiss(entry)
         }
         view.onGIF = { [weak self, weak entry] in

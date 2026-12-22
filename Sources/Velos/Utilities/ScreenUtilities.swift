@@ -17,13 +17,16 @@ extension NSScreen {
     static var underMouse: NSScreen? {
         screen(containing: NSEvent.mouseLocation)
     }
+
+    /// 一级窗口开在哪块屏幕上（见 centerOnScreen）：窗口多大也要按这一块算，不然从大屏挪到小屏会放不下
+    static var forNewWindow: NSScreen { underMouse ?? main ?? screens[0] }
 }
 
 extension NSWindow {
     /// 一级窗口：放在鼠标所在屏幕的正中间（可用区域的中心，不含菜单栏和程序坞）。
     /// 系统自带的 center() 会偏上，这里是严格居中
     func centerOnScreen() {
-        guard let visible = (NSScreen.underMouse ?? screen ?? NSScreen.main)?.visibleFrame else { return }
+        let visible = NSScreen.forNewWindow.visibleFrame
         setFrameOrigin(CGPoint(x: (visible.midX - frame.width / 2).rounded(), y: (visible.midY - frame.height / 2).rounded()))
     }
 

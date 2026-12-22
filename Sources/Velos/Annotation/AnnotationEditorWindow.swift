@@ -47,9 +47,8 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         let imageSize = capture.pointSize
         annotator = AnnotationController(base: BaseImage(image: image, scale: capture.scale, canvasHeight: imageSize.height))
 
-        // 显示大小：不超过所在屏幕可见区域（扣掉工具栏和边距）
-        let screen = NSScreen.screen(containing: CGPoint(x: capture.sourceRect.midX, y: capture.sourceRect.midY))
-            ?? NSScreen.main ?? NSScreen.screens[0]
+        // 显示大小：不超过窗口要开在的那块屏幕的可见区域（扣掉工具栏和边距）
+        let screen = NSScreen.forNewWindow
         let visible = screen.visibleFrame
         let toolbarArea = AnnotationToolbar.mainBarHeight * 2 + 6 + Self.padding
         let scrollerWidth = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
@@ -85,10 +84,10 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         fitZoom = zoom
 
         canvas = EditorCanvasView(image: image, imageSize: imageSize, displaySize: displaySize, scale: capture.scale)
-        // 最大放大到原图 1 个像素 = 屏幕 4 个像素（再大只是更大的马赛克，看不到更多细节）；最小能看到整张图
+        // 最大放大到原图 1 个像素 = 屏幕 4 个像素（再大只是更大的马赛克，看不到更多细节）
         pixelRatio = capture.scale / screen.backingScaleFactor
         zoomView = EditorZoomView(frame: CGRect(origin: .zero, size: viewSize), canvas: canvas,
-                                  minMagnification: fitAll / zoom, maxMagnification: max(1, 4 * pixelRatio / zoom))
+                                  maxMagnification: max(1, 4 * pixelRatio / zoom))
         let contentSize = CGSize(width: max(viewSize.width, 560), height: viewSize.height + toolbarArea)
         window = EditorWindow(contentRect: CGRect(origin: .zero, size: contentSize),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)

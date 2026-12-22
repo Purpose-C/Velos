@@ -13,10 +13,9 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
     /// 打开（同一个文件已经打开时直接提到最前）
     /// - Parameter videoSize: 视频的显示尺寸（点）
     @discardableResult
-    static func show(_ url: URL, videoSize: CGSize, on screen: NSScreen?) -> VideoPreviewWindowController {
+    static func show(_ url: URL, videoSize: CGSize) -> VideoPreviewWindowController {
         let controller = openControllers.first { $0.url == url } ?? {
-            let controller = VideoPreviewWindowController(url: url, videoSize: videoSize,
-                                                          screen: screen ?? NSScreen.main ?? NSScreen.screens[0])
+            let controller = VideoPreviewWindowController(url: url, videoSize: videoSize)
             openControllers.append(controller)
             return controller
         }()
@@ -30,17 +29,21 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         openControllers.first { $0.url == url }?.close()
     }
 
-    private init(url: URL, videoSize: CGSize, screen: NSScreen) {
-        self.url = url
-        // 按视频比例，放进屏幕可用区域的 75% 以内
-        let visible = screen.visibleFrame
-        let size = videoSize.width > 0 && videoSize.height > 0 ? videoSize : CGSize(width: 16, height: 9)
-        let factor = min(visible.width * 0.75 / size.width, visible.height * 0.75 / size.height, 1)
-        var content = CGSize(width: (size.width * factor).rounded(), height: (size.height * factor).rounded())
-        if content.width < 480 {
-            content = CGSize(width: 480, height: (480 * size.height / size.width).rounded())
-        }
+    /// 再窄播放控件就挤坏了
+    private static let narrowest: CGFloat = 320
 
+    /// 打开时多大：按视频比例放进屏幕可用区域的 75% 以内；小的放大到 480 宽，但不超出这个范围。
+    /// 又窄又高的视频只留够播放控件的宽度，两边是黑的
+    static func contentSize(video: CGSize, visible: CGSize) -> CGSize {
+        let room = min(visible.width * 0.75 / video.width, visible.height * 0.75 / video.height)
+        let factor = min(room, max(1, 480 / video.width))
+        return CGSize(width: max(video.width * factor, narrowest).rounded(), height: (video.height * factor).rounded())
+    }
+
+    private init(url: URL, videoSize: CGSize) {
+        self.url = url
+        let size = videoSize.width > 0 && videoSize.height > 0 ? videoSize : CGSize(width: 16, height: 9)
+        let content = Self.contentSize(video: size, visible: NSScreen.forNewWindow.visibleFrame.size)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: content),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
@@ -48,9 +51,10 @@ final class VideoPreviewWindowController: NSWindowController, NSWindowDelegate {
         window.identifier = .velosCapturable
         window.allowFullScreen()
         window.isReleasedWhenClosed = false
-        window.contentAspectRatio = size
-        // 最小宽度 320（按视频比例），免得拖得太小、播放控件挤坏
-        window.contentMinSize = CGSize(width: 320, height: (320 * size.height / size.width).rounded())
+        // 拖边缘时保持视频的比例；两边有黑边的（又窄又高）随便拉
+        let narrow = content.width * size.height > content.height * size.width + size.height
+        if !narrow { window.contentAspectRatio = size }
+        window.contentMinSize = CGSize(width: Self.narrowest, height: narrow ? 240 : (Self.narrowest * size.height / size.width).rounded())
         window.centerOnScreen()
 
         playerView.player = AVPlayer(url: url)

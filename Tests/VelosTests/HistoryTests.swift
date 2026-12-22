@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import Synchronization
 import Testing
 import VelosOCRKit
 @testable import Velos
@@ -151,8 +152,10 @@ import VelosOCRKit
 
 @Suite(.serialized) @MainActor struct TranslationSwitchTests {
     @Test func 换了引擎_先选的慢结果不会盖掉后选的() async throws {
+        let returned = Mutex<Set<EngineID>>([])
         EngineID.debugOnline = { engine, _ in
             try? await Task.sleep(for: .milliseconds(engine == .deepl ? 300 : 30))
+            returned.withLock { _ = $0.insert(engine) }
             return engine.rawValue
         }
         defer { EngineID.debugOnline = nil }
@@ -161,7 +164,11 @@ import VelosOCRKit
         model.use(.deepl)
         try await Task.sleep(for: .milliseconds(20))
         model.use(.baidu)
-        try await Task.sleep(for: .milliseconds(600))
+        // 等两个都回来了再看，不等固定的时间：同时跑着别的测试，忙的时候会来不及
+        for _ in 0..<250 where returned.withLock({ $0.count }) < 2 || model.status != .done {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await Task.sleep(for: .milliseconds(50))
         #expect(model.engine == .baidu)
         #expect(model.translation == EngineID.baidu.rawValue)
         #expect(model.status == .done)

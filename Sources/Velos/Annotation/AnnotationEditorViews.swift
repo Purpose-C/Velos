@@ -34,7 +34,7 @@ final class EditorZoomView: NSScrollView {
     }
 
     /// - Parameter canvas: 图片画布；外面包一层四周留边距的「桌面」，缩小到比窗口还小时居中
-    init(frame: CGRect, canvas: NSView, minMagnification: CGFloat, maxMagnification: CGFloat) {
+    init(frame: CGRect, canvas: NSView, maxMagnification: CGFloat) {
         super.init(frame: frame)
         contentView = CenteringClipView()
         documentView = EditorDesk(canvas: canvas, margin: AnnotationEditorWindowController.margin)
@@ -42,34 +42,64 @@ final class EditorZoomView: NSScrollView {
         backgroundColor = Self.deskColor
         contentView.drawsBackground = true
         contentView.backgroundColor = Self.deskColor
-        // 长截图一直显示滚动条（竖着长的在右边、横着长的在下面），暖色圆角滑块，不需要时自动隐藏
+        // 长截图一直显示滚动条（竖着长的在右边、横着长的在下面），暖色圆角滑块；用不着的见 updateScrollers
         verticalScroller = WarmScroller()
         horizontalScroller = WarmScroller()
-        hasVerticalScroller = true
-        hasHorizontalScroller = true
         autohidesScrollers = true
         scrollerStyle = .legacy
         allowsMagnification = true
-        self.minMagnification = min(1, minMagnification)
         self.maxMagnification = maxMagnification
+        updateMinimum()
         NotificationCenter.default.addObserver(self, selector: #selector(liveMagnifyEnded),
                                                name: NSScrollView.didEndLiveMagnifyNotification, object: self)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// 窗口大小变了：没手动缩放过就跟着缩放；图片比窗口小时保持居中
+    /// 窗口大小变了：没手动缩放过就跟着缩放；图片比窗口小时保持居中。
+    /// 看到的最上面一行不动（画布的原点在左下角，系统保持的是最下面一行）：长截图拉矮窗口时还停在原来的地方
     override func setFrameSize(_ newSize: NSSize) {
+        let top = contentView.documentVisibleRect.maxY
         super.setFrameSize(newSize)
+        updateMinimum()
         fitToWindowIfFollowing()
-        recenter()
+        let visible = contentView.documentVisibleRect
+        contentView.scroll(to: CGPoint(x: visible.minX, y: top - visible.height))
+        reflectScrolledClipView(contentView)
+    }
+
+    /// 整张图（连同四周边距）都看得见的放大倍数。这时没有滚动条，按整个滚动视图算
+    private var wholeMagnification: CGFloat {
+        Self.fitMagnification(desk: documentView?.frame.size ?? .zero, clip: frame.size, axis: .all)
+    }
+
+    override func reflectScrolledClipView(_ clip: NSClipView) {
+        updateScrollers()
+        super.reflectScrolledClipView(clip)
+    }
+
+    /// 整张都看得见、或者跟着窗口按宽度（高度）适配时，用不着的滚动条直接拿掉。
+    /// 只靠系统的自动隐藏不行：滚动条自己占的那一条会让系统一直以为放不下，图片的一条边就被盖住了
+    private func updateScrollers() {
+        let whole = magnification < wholeMagnification + 0.0001
+        let vertical = !whole && !(followsWindowSize && fitAxis == .height)
+        let horizontal = !whole && !(followsWindowSize && fitAxis == .width)
+        if hasVerticalScroller != vertical { hasVerticalScroller = vertical }
+        if hasHorizontalScroller != horizontal { hasHorizontalScroller = horizontal }
+    }
+
+    /// 最小能缩到看见整张图，不比打开时的大小更大；窗口拉小了，它也跟着变小
+    private func updateMinimum() {
+        let whole = min(1, wholeMagnification)
+        minMagnification = followsWindowSize ? whole : min(whole, magnification)
     }
 
     private func fitToWindowIfFollowing() {
         guard followsWindowSize, let desk = documentView else { return }
-        let fit = Self.fitMagnification(desk: desk.frame.size, clip: contentView.frame.size, axis: fitAxis)
+        let fit = fitAxis == .all ? wholeMagnification
+            : Self.fitMagnification(desk: desk.frame.size, clip: contentView.frame.size, axis: fitAxis)
         let target = min(max(fit, minMagnification), min(maxFitMagnification, maxMagnification))
-        guard abs(target - magnification) > 0.001 else { return }
+        guard abs(target - magnification) > 0.0001 else { return }
         let visible = contentView.documentVisibleRect
         setMagnification(target, centeredAt: CGPoint(x: visible.midX, y: visible.midY))
         onScaleChange?()

@@ -52,7 +52,6 @@ final class RecordingControlBar: ScreenPanel {
         }
     }
 
-    /// 不抢键盘焦点
     override func close() {
         timer?.invalidate()
         timer = nil
