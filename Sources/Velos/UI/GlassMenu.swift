@@ -1,6 +1,6 @@
 import AppKit
 
-/// 玻璃样子的下拉菜单（代替系统菜单，外观与工具栏一致）：选中的一行和工具栏里选中的按钮一样，是一块白的胶囊
+/// 玻璃样子的下拉菜单（代替系统菜单，外观与工具栏一致）：选中的一行和工具栏里选中的按钮一样，是一小块玻璃
 final class GlassMenu: GlassPopover {
     struct Item {
         let id: String
@@ -40,10 +40,17 @@ final class GlassMenu: GlassPopover {
 private final class GlassMenuRow: PanelControl {
     private let item: GlassMenu.Item
     private static let margin: CGFloat = 14
+    /// 图标和字单独一层，盖在选中的玻璃上面
+    private let label = OverlayDrawing()
+    private let bead = GlassBead()
 
     init(item: GlassMenu.Item) {
         self.item = item
         super.init(frame: .zero)
+        layer?.masksToBounds = false
+        if item.isSelected { addSubview(bead) }
+        label.drawing = { [weak self] in self?.drawLabel() }
+        addSubview(label)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -56,22 +63,21 @@ private final class GlassMenuRow: PanelControl {
     private var textX: CGFloat { Self.margin + (item.image == nil ? 0 : 18 + 8) }
     var fittingWidth: CGFloat { textX + ceil(text.size().width) + Self.margin }
 
-    override func updateAppearance() { needsDisplay = true }
+    override func layout() {
+        super.layout()
+        bead.frame = bounds
+        label.frame = bounds
+        layer?.cornerRadius = bounds.height / 2
+    }
+
+    override func updateAppearance() {
+        layer?.backgroundColor = (isPressed ? Palette.pressed : isHovered && !item.isSelected ? Palette.hover : .clear).cgColor
+    }
 
     override func accessibilityLabel() -> String? { item.title }
     override func isAccessibilitySelected() -> Bool { item.isSelected }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let fill = isPressed ? Palette.pressed : item.isSelected ? Palette.selection : isHovered ? Palette.hover : nil
-        if let fill {
-            fill.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
-        }
-        if item.isSelected {
-            Palette.selectionEdge.setStroke()
-            let edge = bounds.insetBy(dx: 0.5, dy: 0.5)
-            NSBezierPath(roundedRect: edge, xRadius: edge.height / 2, yRadius: edge.height / 2).stroke()
-        }
+    private func drawLabel() {
         if let image = item.image?.tinted(color) {
             let size = image.size
             image.draw(in: CGRect(x: Self.margin + ((18 - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded(),

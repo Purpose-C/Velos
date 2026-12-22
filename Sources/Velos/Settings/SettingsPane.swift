@@ -3,7 +3,7 @@ import SwiftUI
 
 // 设置窗口的样子：和截图工具栏同一套浅色的玻璃（见 GlassStyle.swift）。
 // - 整扇窗是一块浅色玻璃，设置分组是上面半透明的圆角卡片，按钮、开关、分段选择是小块的玻璃
-// - 选中的是白的胶囊 + 杏色的图标和字，换位置时变成透镜滑过去，不回弹；开着的开关、主按钮是杏色
+// - 选中的是一小块透明的玻璃 + 杏色的图标和字，换位置时变成透镜滑过去，不回弹；开着的开关、主按钮是杏色
 // - 每行左边标题、右边控件，不写说明文字（看不懂就改布局）
 // 注意：只装了命令行工具时没有 SwiftUI 的宏插件，不能用 @State，界面状态一律放在 ObservableObject 里。
 
@@ -20,8 +20,6 @@ extension Color {
     /// 文字和图标
     static let ink = Color(nsColor: Palette.ink)
     static let inkSecondary = Color(nsColor: Palette.secondaryInk)
-    static let selection = Color(nsColor: Palette.selection)
-    static let selectionEdge = Color(nsColor: Palette.selectionEdge)
     static let hover = Color(nsColor: Palette.hover)
     /// 卡片底色，卡片的细边和里面的分隔线
     static let card = Color(white: 1, opacity: 0.72)
@@ -35,6 +33,21 @@ extension Color {
 extension View {
     /// 垫一块带颜色的胶囊玻璃在下面
     func glass(_ color: NSColor) -> some View { background(CapsulePlate(color: color)) }
+
+    /// 按钮的底：选中时是一小块玻璃（和工具栏里选中的一样），平时是淡淡的灰
+    @ViewBuilder func selectable(_ selected: Bool, cornerRadius: CGFloat) -> some View {
+        if selected {
+            background(SelectedGlass(cornerRadius: cornerRadius))
+        } else {
+            background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(Color.track))
+        }
+    }
+}
+
+private struct SelectedGlass: NSViewRepresentable {
+    let cornerRadius: CGFloat
+    func makeNSView(context: Context) -> GlassBead { GlassBead(cornerRadius: cornerRadius) }
+    func updateNSView(_ view: GlassBead, context: Context) {}
 }
 
 private struct CapsulePlate: NSViewRepresentable {

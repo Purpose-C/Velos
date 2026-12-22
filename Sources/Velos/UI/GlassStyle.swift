@@ -2,7 +2,7 @@ import AppKit
 
 // 截图工具栏、录屏条、下拉菜单、缩略图共用的样子：浅色的液态玻璃（着色器见 LiquidGlass 文件夹），不跟着系统变深。
 // - 一组按钮一块胶囊形的玻璃，组和组之间空开，不画分隔线
-// - 图标和文字是深灰色；选中的是一块白的胶囊 + 深杏色图标，两头的圆弧和玻璃条的同心，换选中项时变成透镜滑过去，不回弹
+// - 图标和文字是深灰色；选中的是一小块透明的玻璃（GlassBead）+ 深杏色图标，两头的圆弧和玻璃条的同心，换选中项时变成透镜滑过去，不回弹
 // - 只有「完成」（杏色）、「开始录制」「停止」（珊瑚红）带颜色
 
 // MARK: - 配色
@@ -12,7 +12,7 @@ enum Palette {
     /// 杏色：「完成」、选区、拉条、开着的开关
     static let accent = NSColor(srgbRed: 0.96, green: 0.58, blue: 0.36, alpha: 1)
     /// 深一点的杏色：浅色玻璃上选中的图标和文字
-    static let accentInk = NSColor(srgbRed: 0.76, green: 0.34, blue: 0.12, alpha: 1)
+    static let accentInk = NSColor(srgbRed: 0.68, green: 0.27, blue: 0.06, alpha: 1)
     /// 深一点的杏色：自绘光标的细边，浅色背景上也有清楚的轮廓
     static let accentEdge = NSColor(srgbRed: 0.80, green: 0.42, blue: 0.22, alpha: 1)
     /// 浅杏色和它的细边：调整大小光标里朝里的那个小三角
@@ -31,9 +31,6 @@ enum Palette {
     static let ink = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 1)
     static let secondaryInk = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 0.64)
     static let disabledInk = NSColor(srgbRed: 0.114, green: 0.114, blue: 0.122, alpha: 0.28)
-    /// 选中的胶囊：比玻璃再白一块，加一圈细边，后面是白纸时也分得出来
-    static let selection = NSColor(white: 1, alpha: 0.85)
-    static let selectionEdge = NSColor(white: 0, alpha: 0.1)
     /// 鼠标悬停、按下的底色
     static let hover = NSColor(white: 0, alpha: 0.06)
     static let pressed = NSColor(white: 0, alpha: 0.12)

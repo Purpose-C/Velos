@@ -2,12 +2,12 @@ import AppKit
 import Metal
 
 /// 标出选中项的滑块（工具栏、分段选择、开关共用，动作和数值来自 Liquid Glass UI 的 glass-lens.tsx）：
-/// 停着时是一块平的胶囊，和玻璃条两头的圆弧同心；换选中项时鼓成一块透明的玻璃滑过去，经过的图标、文字被它放大弯折，到了再变平。
+/// 停着时是一小块透明的玻璃（GlassBead），和玻璃条两头的圆弧同心；换选中项时鼓起来滑过去，经过的图标、文字被它放大弯折，到了再落回去。
 /// 弹簧用临界阻尼：不回弹。从无到有、从有到无时淡入淡出
 final class SlidingSelection: NSView {
     struct Style {
-        var fill = Palette.selection
-        var edge: NSColor? = Palette.selectionEdge
+        /// 停着时有多白
+        var frost = GlassBead.frost
         /// 鼓起来时比平时宽、高多少
         var swell = CGSize(width: 0.12, height: 0.35)
         /// 滑块盖在东西上面（开关），而不是垫在图标下面（工具栏）
@@ -17,7 +17,7 @@ final class SlidingSelection: NSView {
     private let style: Style
     /// 被玻璃放大弯折的东西：图标、文字、开关的轨道。和滑块在同一个父视图里，父视图的坐标从下往上
     var contents: () -> [NSView] = { [] }
-    private let block = CALayer()
+    private let bead: GlassBead
     private let lens = LensLayerView()
     private var link: CADisplayLink?
     private var lastTime: CFTimeInterval = 0
@@ -29,14 +29,11 @@ final class SlidingSelection: NSView {
 
     init(style: Style = Style()) {
         self.style = style
+        bead = GlassBead(frost: style.frost)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
-        block.backgroundColor = style.fill.cgColor
-        block.borderColor = style.edge?.cgColor
-        block.borderWidth = style.edge == nil ? 0 : 1
-        block.actions = ["position": NSNull(), "bounds": NSNull(), "opacity": NSNull(), "cornerRadius": NSNull()]
-        layer?.addSublayer(block)
+        addSubview(bead)
         alphaValue = 0
     }
 
@@ -79,7 +76,7 @@ final class SlidingSelection: NSView {
 
     override func layout() {
         super.layout()
-        if !isMoving { placeBlock(CGRect(origin: .zero, size: frame.size)) }
+        if !isMoving { bead.frame = bounds }
     }
 
     private func finish() {
@@ -90,16 +87,8 @@ final class SlidingSelection: NSView {
         picture = nil
         lens.removeFromSuperview()
         for view in contents() { view.layer?.mask = nil }
-        block.opacity = 1
-        placeBlock(CGRect(origin: .zero, size: frame.size))
-    }
-
-    private func placeBlock(_ rect: CGRect) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        block.frame = rect
-        block.cornerRadius = min(rect.width, rect.height) / 2
-        CATransaction.commit()
+        bead.isHidden = false
+        bead.frame = bounds
     }
 
     @objc private func tick() {
@@ -143,39 +132,18 @@ final class SlidingSelection: NSView {
         let p = min(max(press.x, 0), 1)
         let size = CGSize(width: frame.width * (1 + style.swell.width * p), height: frame.height * (1 + style.swell.height * p))
         let glass = CGRect(x: x.x - size.width / 2, y: y.x - size.height / 2, width: size.width, height: size.height)
-        placeBlock(glass.offsetBy(dx: -frame.minX, dy: -frame.minY))
-        guard let picture, let window, let renderer = LiquidGlassRenderer.shared else { return }
+        guard let picture, let window, let renderer = LiquidGlassRenderer.shared else {
+            bead.frame = glass.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            return
+        }
+        bead.isHidden = true   // 滑动时整块都由透镜画
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        block.opacity = Float(1 - p)
-
-        let scale = window.backingScaleFactor, unit = glass.height / 120
-        let radius = min(glass.width, glass.height) / 2 - 0.5
-        var u = LiquidGlassUniforms()
+        let scale = window.backingScaleFactor, radius = min(glass.width, glass.height) / 2 - 0.5
+        var u = LiquidGlassUniforms(selection: glass, in: pictureArea, scale: scale, press: p, frost: style.frost)
         u.mode = 3
-        u.size = SIMD2(Float(pictureArea.width * scale), Float(pictureArea.height * scale))
-        u.center = SIMD2(Float((glass.midX - pictureArea.minX) / unit), Float((pictureArea.maxY - glass.midY) / unit))
-        u.half = SIMD2(Float(glass.width / 2 / unit), Float(glass.height / 2 / unit))
-        u.unit = Float(unit * scale)
-        u.radius = Float(radius / unit)
-        let strength = Float(p), optics: Float = 0.9
-        u.bevel = 33.6 + (62 * optics - 33.6) * strength
-        u.fieldRadius = u.radius
-        u.refract = (6 + 31 * strength) * optics * (0.06 + 0.94 * strength)
-        u.magnify = 0.12 * strength
-        u.dispersion = 0.12 * strength
-        u.blurCenter = 0.35
-        u.blurEdge = 2.2
-        u.blurShift = Float(log2(max(unit * scale / 2.27, 1e-3)))
-        u.rim *= strength
-        u.caustic *= strength
-        u.inner *= strength
-        u.topReflection *= strength
-        u.topBase *= strength
-        u.shadow = 0.12 * (0.55 + 0.45 * strength) * strength
-        u.shadowSoftness = 34 * optics
-        u.shadowOffset = 22 * optics
+        u.frostOnTop = style.isOnTop ? 1 : 0
         lens.draw(u, back: picture, scale: scale, renderer: renderer)
 
         // 玻璃底下的原件挖掉，不然会和弯折过的重影
@@ -240,7 +208,7 @@ final class LiquidSwitch: PanelControl {
     static let size = CGSize(width: 44, height: 22)
     private static let knob = CGSize(width: 26, height: 18)
     private let track = OverlayDrawing()
-    private let knob = SlidingSelection(style: .init(fill: .white, edge: NSColor(white: 0, alpha: 0.08),
+    private let knob = SlidingSelection(style: .init(frost: 0.94,
                                                      swell: CGSize(width: 0.55, height: 0.55), isOnTop: true))
     private(set) var isOn = false
 

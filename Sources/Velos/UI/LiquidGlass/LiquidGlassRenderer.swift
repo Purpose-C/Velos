@@ -82,21 +82,44 @@ final class LiquidGlassRenderer {
     }
 
     func draw(_ uniforms: LiquidGlassUniforms, back: MTLTexture?, in layer: CAMetalLayer) {
-        guard let drawable = layer.nextDrawable(), let buffer = queue.makeCommandBuffer() else { return }
+        guard let drawable = layer.nextDrawable(), let buffer = encode(uniforms, back: back, to: drawable.texture) else { return }
+        buffer.commit()
+        buffer.waitUntilScheduled()
+        drawable.present()
+    }
+
+    /// 画成一张图：不会动的玻璃画一次就够，不用一直占着一个 Metal 图层
+    func image(_ uniforms: LiquidGlassUniforms) -> CGImage? {
+        let width = Int(uniforms.size.x), height = Int(uniforms.size.y)
+        guard width > 0, height > 0 else { return nil }
+        let shape = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        shape.usage = .renderTarget
+        shape.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: shape), let buffer = encode(uniforms, back: nil, to: texture),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+              let data = context.data else { return nil }
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        texture.getBytes(data, bytesPerRow: context.bytesPerRow, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+        return context.makeImage()
+    }
+
+    private func encode(_ uniforms: LiquidGlassUniforms, back: MTLTexture?, to target: MTLTexture) -> MTLCommandBuffer? {
+        guard let buffer = queue.makeCommandBuffer() else { return nil }
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         var uniforms = uniforms
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<LiquidGlassUniforms>.stride, index: 0)
         encoder.setFragmentTexture(back ?? blank, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
-        buffer.commit()
-        buffer.waitUntilScheduled()
-        drawable.present()
+        return buffer
     }
 }
 

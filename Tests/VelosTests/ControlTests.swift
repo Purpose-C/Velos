@@ -179,6 +179,28 @@ import Testing
         #expect(block.frame == CGRect(x: 0, y: 73, width: 160, height: 34))
     }
 
+    @Test func 停着的选中块是透明的玻璃_开关的圆钮接近纯白() throws {
+        guard let renderer = LiquidGlassRenderer.shared else { return }   // 没有 Metal 的机器
+        func middle(frost: CGFloat) throws -> CGFloat {
+            let glass = CGRect(x: 0, y: 0, width: 40, height: 34)
+            let image = try #require(renderer.image(LiquidGlassUniforms(selection: glass, in: glass.insetBy(dx: -12, dy: -12), scale: 2, press: 0, frost: frost)))
+            #expect(image.width == 128 && image.height == 116)
+            return try #require(NSBitmapImageRep(cgImage: image).colorAt(x: 64, y: 58)).alphaComponent
+        }
+        let selected = try middle(frost: GlassBead.frost), knob = try middle(frost: 0.94)
+        #expect(selected > 0.35 && selected < 0.6 && knob > 0.9, "\(selected) \(knob)")
+    }
+
+    @Test func 选中的按钮下面垫着玻璃_由滑块来标的不垫() {
+        let button = ToolbarButton(symbol: "circle", help: "圆")
+        var bead: GlassBead? { button.subviews.compactMap { $0 as? GlassBead }.first }
+        #expect(bead?.isHidden == true)
+        button.isSelected = true
+        #expect(bead?.isHidden == false && button.subviews.first === bead)   // 在图标下面
+        button.drawsSelection = false
+        #expect(bead?.isHidden == true)
+    }
+
     @Test func 减弱动态效果时直接到位() {
         defer { Motion.debugReduced = nil }
         let slot = CGRect(x: 100, y: 5, width: 32, height: 32)

@@ -65,6 +65,8 @@ struct LiquidGlassUniforms {
     var shadowOffset: Float = 11
     /// 整块的不透明度
     var opacity: Float = 1
+    /// 选中透镜（mode 3）的白盖在图标上面（开关）还是垫在下面（工具栏）
+    var frostOnTop: Float = 0
 }
 
 enum LiquidGlassShader {
@@ -78,7 +80,7 @@ enum LiquidGlassShader {
         float unit, radius, fieldRadius, bevel, band, mode;
         float refract_, magnify, dispersion, blurCenter, blurEdge, blurShift, blur, blurRim, frost;
         float rim, caustic, inner, topReflection, topBase, fresnel, edgeClear;
-        float shadow, shadowSoftness, shadowOffset, opacity;
+        float shadow, shadowSoftness, shadowOffset, opacity, frostOnTop;
     };
 
     vertex float4 glassVertex(uint i [[vertex_id]]) {
@@ -194,7 +196,7 @@ enum LiquidGlassShader {
         glass *= topDim;
         keep *= topDim;
         if (u.mode > 0.5) {
-            glass = mix(glass, u.color.rgb, u.frost);
+            glass = u.mode > 2.5 && u.frostOnTop < 0.5 ? glass + u.color.rgb * u.frost * (1.0 - cover) : mix(glass, u.color.rgb, u.frost);
             keep *= 1.0 - u.frost;
         }
 

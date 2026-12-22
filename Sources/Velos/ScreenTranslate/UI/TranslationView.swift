@@ -350,7 +350,7 @@ private struct DictionaryCard: View {
             .foregroundStyle(speaking ? Color.accentInk : Color.ink)
             .padding(.horizontal, 8)
             .frame(height: 22)
-            .background(Capsule().fill(speaking ? Color.selection : Color.track))
+            .selectable(speaking, cornerRadius: 11)
         }
         .buttonStyle(.plain)
         .help("朗读（\(phonetic.label.isEmpty ? "普通话" : phonetic.label + "式发音")）")
@@ -373,14 +373,14 @@ private struct Card<Content: View>: View {
     }
 }
 
-/// 小图标按钮：按下时亮一点；active 时是暗底、杏色图标（和工具栏里选中的一样）
+/// 小图标按钮：按下时亮一点；active 时是一小块玻璃、杏色图标（和工具栏里选中的一样）
 struct IconButtonStyle: ButtonStyle {
     var active = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(active ? Color.accentInk : Color.ink)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? Color.selection : .track))
+            .selectable(active, cornerRadius: 7)
             .brightness(configuration.isPressed ? 0.12 : 0)
             .contentShape(Rectangle())
     }

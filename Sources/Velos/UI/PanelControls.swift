@@ -79,11 +79,12 @@ class PanelControl: NSView {
     }
 }
 
-/// 图标按钮：悬停时有一块淡淡的胶囊；选中时胶囊是白的、图标变成杏色
+/// 图标按钮：悬停时有一块淡淡的胶囊；选中时胶囊是一小块玻璃、图标变成杏色
 final class ToolbarButton: PanelControl {
     var isSelected = false { didSet { updateAppearance() } }
     /// 选中的胶囊由自己画。一组只能选一个的（标注工具）由外面那块会滑动的来标（SlidingSelection），关掉这个
     var drawsSelection = true { didSet { updateAppearance() } }
+    private let bead = GlassBead()
     private let iconView = NSImageView()
     /// 图标右边的小箭头：点了会展开菜单
     private let chevron: NSImageView?
@@ -93,6 +94,8 @@ final class ToolbarButton: PanelControl {
         chevron = opensMenu ? NSImageView() : nil
         super.init(frame: .zero)
         toolTip = help
+        layer?.masksToBounds = false
+        addSubview(bead)
         iconView.imageScaling = .scaleNone
         iconView.image = image
         addSubview(iconView)
@@ -130,6 +133,7 @@ final class ToolbarButton: PanelControl {
 
     override func layout() {
         super.layout()
+        bead.frame = bounds
         iconView.frame = bounds
         if let chevron {
             iconView.frame.size.width = bounds.width - 14
@@ -141,14 +145,11 @@ final class ToolbarButton: PanelControl {
     override func updateAppearance() {
         let background: NSColor = if isPressed {
             Palette.pressed
-        } else if isSelected {
-            drawsSelection ? Palette.selection : .clear
         } else {
-            isHovered && isEnabled ? Palette.hover : .clear
+            isHovered && isEnabled && !isSelected ? Palette.hover : .clear
         }
         layer?.backgroundColor = background.cgColor
-        layer?.borderColor = Palette.selectionEdge.cgColor
-        layer?.borderWidth = isSelected && drawsSelection ? 1 : 0
+        bead.isHidden = !(isSelected && drawsSelection)
         iconView.contentTintColor = !isEnabled ? Palette.disabledInk : isSelected ? Palette.accentInk : Palette.ink
         chevron?.contentTintColor = iconView.contentTintColor
     }
