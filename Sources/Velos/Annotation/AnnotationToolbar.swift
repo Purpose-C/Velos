@@ -23,8 +23,6 @@ final class AnnotationToolbar: NSView {
     private let mainBar: FrostedPanel
     private let propertyBar: FrostedPanel
     private var toolButtons: [AnnotationTool: ToolbarButton] = [:]
-    /// 标出选中工具的那块玻璃：macOS 26 起用系统原生的液态玻璃变形（和 iOS 26 切换标签栏一样流过去），
-    /// 更早的系统用自己算的弹簧透镜
     /// 选中工具的标记：macOS 26 起是会流动的液态玻璃，更早的系统是滑动的杏色块
     private let nativeLens = NativeGlassLens()
     private lazy var fallbackLens = SlidingSelection()
@@ -366,6 +364,9 @@ final class SwatchButton: WarmControl {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func updateAppearance() { needsDisplay = true }
+
+    override func accessibilityLabel() -> String? { color.accessibilityName }
+    override func isAccessibilitySelected() -> Bool { isSelected }
 
     override func draw(_ dirtyRect: NSRect) {
         let diameter: CGFloat = isHovered && !isSelected ? 19 : 18

@@ -12,7 +12,7 @@ import SwiftUI
 /// - 没钉住：点窗口外面或按 Esc 关闭（下载提示显示时不关闭）
 /// - 钉住（图钉按钮或 ⌘P）：置顶，点别处不关闭，可以拖到任何地方、拖边缘调整大小；关闭按钮或 Esc 关闭。
 ///   可以同时钉住多个窗口，每次截屏翻译都会生成新窗口
-/// - 快捷键（窗口是焦点时）：⌘C 复制译文（选中了文字时复制选中的文字）、⇧⌘C 复制原文、⌘R 重新翻译、⌘P 钉住 / 取消钉住、Esc 关闭
+/// - 快捷键（窗口是焦点时）：⌘C 复制译文（选中了文字时复制选中的文字）、⇧⌘C 复制原文、⌘R 重新翻译、⌘P 钉住 / 取消钉住、Esc 或 ⌘W 关闭
 @MainActor
 final class TranslationWindow: NSObject, NSWindowDelegate {
     var onClose: (() -> Void)?
@@ -29,7 +29,6 @@ final class TranslationWindow: NSObject, NSWindowDelegate {
     private var changes: AnyCancellable?
     private var isClosed = false
     private var hud: RecognitionHUD?
-
 
     var text: String { model.sourceText }
     var frame: CGRect { window.frame }
@@ -233,6 +232,9 @@ final class TranslationWindow: NSObject, NSWindowDelegate {
             return nil
         case ("p", .command):
             setPinned(!model.isPinned)
+            return nil
+        case ("w", .command):
+            close(reason: "⌘W")
             return nil
         default:
             break

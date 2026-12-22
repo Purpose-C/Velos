@@ -174,6 +174,8 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         toolbar.update(tool: annotator.tool, style: annotator.displayedStyle,
                        canUndo: annotator.document.canUndo, canRedo: annotator.document.canRedo,
                        selectionTool: annotator.selectedAnnotation?.tool)
+        // 画了还没存：红色关闭按钮中间出现一个点，和系统的文稿窗口一样
+        window.isDocumentEdited = !annotator.document.isEmpty
         guard let content = window.contentView else { return }
         let size = toolbar.frame.size
         // 主栏固定在画布下方居中；属性栏出现时向下展开
@@ -285,8 +287,8 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - 鼠标（来自画布，已是原图坐标）
 
-    func canvasMouseDown(at point: CGPoint) {
-        _ = annotator.mouseDown(at: point, shift: NSEvent.modifierFlags.contains(.shift))
+    func canvasMouseDown(at point: CGPoint, clicks: Int = 1) {
+        annotator.mouseDown(at: point, shift: NSEvent.modifierFlags.contains(.shift), clicks: clicks)
     }
 
     func canvasMouseDragged(to point: CGPoint) {
@@ -314,6 +316,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
     /// 鼠标所在位置的光标：选中标注的控制点上是调整大小的箭头；正好在已有标注上（或正在拖动）时是四向移动光标
     func canvasCursor(at point: CGPoint) -> NSCursor {
         if toolbar.isShowingColorPicker { return .arrow }
+        if annotator.isOverTextEditor(point) { return .iBeam }
         if let cursor = annotator.resizeCursor(at: point) { return cursor }
         if annotator.isMovingAnnotation || annotator.grabbableAnnotation(at: point) != nil { return .snapMove }
         return canvasCursor

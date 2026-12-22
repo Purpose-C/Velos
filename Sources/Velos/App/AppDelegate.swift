@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 程序坞图标（设置里可以打开）：显示时是普通 App，不显示时是只在菜单栏的工具
         dockIconObserver = Preferences.shared.$showDockIcon.removeDuplicates().sink { visible in
             NSApp.setActivationPolicy(visible ? .regular : .accessory)
+            NSApp.mainMenu = Self.makeMainMenu(isRegularApp: visible)
         }
         PermissionManager.shared.refresh()
         CaptureCoordinator.shared.start()
@@ -91,19 +92,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate {
-    /// 隐藏的主菜单：菜单栏应用不显示菜单栏，但 ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z 这些快捷键要靠「编辑」菜单分发给输入框，
+    /// 主菜单：Velos、编辑、窗口。平时看不见（只在菜单栏的工具不显示自己的菜单），但 ⌘C / ⌘V / ⌘, 这些快捷键要靠它分发，
     /// 没有它时设置、翻译结果等窗口里的输入框按快捷键没反应。截图界面、编辑窗口、翻译窗口自己的快捷键会先被它们拦下，不受影响。
-    static func makeMainMenu() -> NSMenu {
+    /// - Parameter isRegularApp: 设置里打开了「程序坞图标」：菜单会显示出来，和普通 App 一样有「隐藏」
+    ///   （没有程序坞图标时藏起来就找不回来了，不给）
+    static func makeMainMenu(isRegularApp: Bool = false) -> NSMenu {
         let main = NSMenu()
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        appMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        appMenu.addItem(withTitle: "退出 Velos", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu
-        main.addItem(appItem)
+        func add(_ menu: NSMenu) {
+            let item = NSMenuItem()
+            item.submenu = menu
+            main.addItem(item)
+        }
+        let app = NSMenu(title: "Velos")
+        app.addItem(withTitle: "设置…", action: #selector(openSettings(_:)), keyEquivalent: ",")
+        app.addItem(.separator())
+        if isRegularApp {
+            app.addItem(withTitle: "隐藏 Velos", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+            let others = app.addItem(withTitle: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+            others.keyEquivalentModifierMask = [.command, .option]
+            app.addItem(withTitle: "全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+            app.addItem(.separator())
+        }
+        app.addItem(withTitle: "退出 Velos", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        add(app)
 
-        let editItem = NSMenuItem()
         let edit = NSMenu(title: "编辑")
         edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
         let redo = edit.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "z")
@@ -113,8 +125,16 @@ extension AppDelegate {
         edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editItem.submenu = edit
-        main.addItem(editItem)
+        add(edit)
+
+        let window = NSMenu(title: "窗口")
+        window.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        add(window)
+        NSApp?.windowsMenu = window   // 系统在下面列出开着的窗口
         return main
     }
+
+    @objc func openSettings(_ sender: Any?) { SettingsLauncher.open() }
 }

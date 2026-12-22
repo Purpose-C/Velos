@@ -250,6 +250,8 @@ final class RecordingSelectionSession: OverlayEventHandler {
             if !optionsBar.closeMenu() { cancel() }
         case kVK_Return, kVK_ANSI_KeypadEnter:
             confirm()
+        case kVK_Space where modifiers.isEmpty:
+            selector.isSpaceDown = true
         case let key where arrowKeys.contains(key) && mode == .region:
             guard modifiers.subtracting(.shift).isEmpty else { return false }
             let step = modifiers.contains(.shift) ? 10 : 1
@@ -264,6 +266,10 @@ final class RecordingSelectionSession: OverlayEventHandler {
             return false
         }
         return true
+    }
+
+    func overlayKeyUp(_ event: NSEvent) {
+        if Int(event.keyCode) == kVK_Space { selector.isSpaceDown = false }
     }
 
     func overlayShouldIntercept(_ event: NSEvent) -> Bool { false }
@@ -281,6 +287,7 @@ final class RecordingSelectionSession: OverlayEventHandler {
     // MARK: - OverlayEventHandler：鼠标
 
     func overlayCursor(at point: NSPoint) -> NSCursor {
+        if optionsBar.isMenuOpen { return .arrow }   // 麦克风菜单开着：点外面只是关掉它
         if let view = optionsBar.superview, let window = view.window,
            optionsBar.frame.contains(view.convert(window.convertPoint(fromScreen: point), from: nil)) {
             return .arrow
@@ -294,7 +301,7 @@ final class RecordingSelectionSession: OverlayEventHandler {
         refresh()
     }
 
-    func overlayMouseDown(at point: NSPoint) {
+    func overlayMouseDown(at point: NSPoint, clicks: Int = 1) {
         track(point)
         guard mode == .region else { return }
         selector.mouseDown(at: point)

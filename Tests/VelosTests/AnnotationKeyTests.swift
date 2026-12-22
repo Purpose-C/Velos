@@ -83,6 +83,47 @@ import Testing
         #expect(controller.handleEditingKey(Self.key(kVK_ANSI_C)) == nil)
     }
 
+    @Test func 双击写好的文字接着改() throws {
+        let controller = Self.controllerWithSelectedRectangle(), host = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        controller.hostView = host
+        controller.tool = .text
+        controller.style = AnnotationStyle(color: .black, size: 20)
+        controller.mouseDown(at: CGPoint(x: 100, y: 180), shift: false)
+        controller.debugType("你号")
+        controller.endTextEditing()
+        #expect(controller.document.annotations.count == 2)
+        controller.tool = .rectangle   // 选着别的工具也能改
+        let on = CGPoint(x: 110, y: 168)
+        func texts() -> [String] { controller.document.annotations.compactMap { if case .text(let string, _) = $0.shape { string } else { nil } } }
+
+        // 单击只是选中，双击才打开
+        controller.mouseDown(at: on, shift: false)
+        controller.mouseUp(at: on, shift: false)
+        #expect(!controller.isEditingText && controller.selectedAnnotation?.tool == .text)
+        controller.mouseDown(at: on, shift: false, clicks: 2)
+        let editor = try #require(controller.debugTextView)
+        #expect(editor.string == "你号" && editor.font?.pointSize == 20 && controller.annotation(at: on) == nil)
+        editor.string = "你好"
+        controller.updateDisplayedStyle { $0.size = 30 }   // 改的时候也能调字号
+        #expect(editor.font?.pointSize == 30)
+        controller.endTextEditing()
+        #expect(texts() == ["你好"] && controller.document.annotations.last?.size == 30)
+        controller.undo()
+        #expect(texts() == ["你号"])
+        controller.redo()
+
+        // 没改就不多记一步；删空了就去掉这段文字
+        controller.mouseDown(at: on, shift: false, clicks: 2)
+        controller.endTextEditing()
+        #expect(!controller.document.canRedo && texts() == ["你好"])
+        controller.mouseDown(at: on, shift: false, clicks: 2)
+        controller.debugTextView?.string = ""
+        controller.endTextEditing()
+        #expect(texts().isEmpty && !controller.hasSelection)
+        controller.undo()
+        #expect(texts() == ["你好"])
+    }
+
     @Test func 方向键步长() {
         #expect(ArrowKey.step([]) == 1)
         #expect(ArrowKey.step(.shift) == 10)

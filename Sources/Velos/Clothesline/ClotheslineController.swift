@@ -53,7 +53,8 @@ final class ClotheslineController {
 
     /// 卡片里照片在屏幕上的位置（快速查看从这里放大出来、缩回这里）；绳子收着或这张不在绳上时为 nil
     private func photoFrame(of entry: ScreenshotHistory.Entry) -> CGRect? {
-        cardFrame(of: entry)?.insetBy(dx: CardFrame.inset, dy: CardFrame.inset)   // 照片在卡片里四周缩进 CardFrame.inset
+        guard let card = cardFrame(of: entry), let item = model.items.first(where: { $0.id == entry.url }) else { return nil }
+        return ClotheslineLayout.imageFrame(in: card, size: item.thumb.size, floats: item.floats)
     }
 
     /// 卡片本身（玻璃框的外沿，不算歪）在屏幕上的位置（全局坐标）
@@ -193,7 +194,8 @@ final class ClotheslineController {
         pendingPeekScreen = NSScreen.screen(containing: CGPoint(x: rect.midX, y: rect.midY)) ?? Self.screenUnderPointer()
         // 挂上就「叮」：紧跟在截图的「咔嚓」后面（和 Tendedero 的网站一样）
         SoundEffects.play(.hang)
-        guard let flight = ClotheslineFlight(image: image, from: rect) else { return }
+        // 减弱动态效果：不飞，新的一张直接出现在绳上
+        guard !Motion.isReduced, let flight = ClotheslineFlight(image: image, from: rect) else { return }
         // 每一张截图排一个队：连着截好几张时，每张都有自己飞的那一下，不会互相顶掉
         waitingFlights.append(flight)
         flight.show()
@@ -507,12 +509,7 @@ final class ClotheslineController {
         }
     }
 
-    /// 屏幕最上面那一条（2 点高）：按住 ⌥ 把鼠标移到这里，绳子就下来
-    static func topEdge(of screen: NSScreen) -> CGRect {
-        CGRect(x: screen.frame.minX, y: screen.frame.maxY - 3, width: screen.frame.width, height: 3)
-    }
-
-    /// 鼠标是不是碰到了这块屏幕的最上沿。注意：鼠标在最上面一行时，坐标的 y 正好等于屏幕的 maxY，
+    /// 鼠标是不是碰到了这块屏幕最上面那一条（3 点高）。注意：鼠标在最上面一行时，坐标的 y 正好等于屏幕的 maxY，
     /// 而 CGRect.contains 不算上边线，所以这里两头都算进去（以前漏了这一点，碰到最上沿反而不算）
     static func isAtTopEdge(_ point: CGPoint, of screen: NSScreen) -> Bool {
         let frame = screen.frame
@@ -598,7 +595,7 @@ final class ClotheslineController {
         lingerAfterAction()
     }
 
-    /// 绳子放下来：鼠标在卡片上时面板接收点击，其他地方点击穿透；离开绳子 0.5 秒收起
+    /// 绳子放下来：鼠标在卡片上时面板接收点击，其他地方点击穿透；鼠标离开绳子一会儿就收起
     private func updateWhileRevealed(_ point: CGPoint) {
         guard let panel else { return }
         // 调度中心开了：立刻让开（不然会接走本来要拖到另一个桌面的窗口）

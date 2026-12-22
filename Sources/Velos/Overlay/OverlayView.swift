@@ -223,7 +223,7 @@ final class OverlayView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = globalPoint(event)
-        handler?.overlayMouseDown(at: point)
+        handler?.overlayMouseDown(at: point, clicks: event.clickCount)
         updateCursor(point)
     }
 

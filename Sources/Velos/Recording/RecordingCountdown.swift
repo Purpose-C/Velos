@@ -70,7 +70,7 @@ final class RecordingCountdown: NSPanel {
     }
 
     private func show(_ number: Int) {
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.58)) { self.number.value = number }
+        withAnimation(Motion.animation(.spring(response: 0.42, dampingFraction: 0.58))) { self.number.value = number }
         SoundEffects.play(.countdown)   // 3、2、1 每个数字一声
     }
 
@@ -128,8 +128,9 @@ struct CountdownNumberView: View {
                                                     startPoint: .top, endPoint: .bottom))
                     .shadow(color: .black.opacity(0.28), radius: 12, y: 4)
                     .id(value)
-                    .transition(.asymmetric(insertion: .scale(scale: 0.4).combined(with: .opacity),
-                                            removal: .scale(scale: 1.35).combined(with: .opacity)))
+                    .transition(Motion.isReduced ? .opacity
+                                : .asymmetric(insertion: .scale(scale: 0.4).combined(with: .opacity),
+                                              removal: .scale(scale: 1.35).combined(with: .opacity)))
                     .onTapGesture(perform: onTap)
             }
         }

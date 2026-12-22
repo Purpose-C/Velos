@@ -30,13 +30,15 @@ struct OverlayState {
 /// 遮罩窗口把鼠标、键盘事件转交给会话处理（坐标统一为 AppKit 全局坐标）
 @MainActor
 protocol OverlayEventHandler: AnyObject {
-    func overlayMouseDown(at point: NSPoint)
+    /// clicks：连着点的第几下
+    func overlayMouseDown(at point: NSPoint, clicks: Int)
     func overlayMouseDragged(to point: NSPoint)
     func overlayMouseUp(at point: NSPoint)
     func overlayMouseMoved(to point: NSPoint)
     func overlayRightMouseDown(at point: NSPoint)
     /// 返回 true 表示已处理
     func overlayKeyDown(_ event: NSEvent) -> Bool
+    func overlayKeyUp(_ event: NSEvent)
     /// 是否要抢在文字输入框之前处理这个按键（⌥A 切换模式、⌘S 保存，输入文字时也要生效）
     func overlayShouldIntercept(_ event: NSEvent) -> Bool
     func overlayDidResignKey()

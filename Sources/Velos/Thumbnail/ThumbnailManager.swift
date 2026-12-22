@@ -291,7 +291,7 @@ final class ThumbnailManager {
             let target = CGRect(x: visible.maxX - Self.margin - size.width, y: y, width: size.width, height: size.height)
             y += size.height + Self.spacing
             if entry === newest {
-                entry.panel.setFrame(target.offsetBy(dx: size.width + Self.margin, dy: 0), display: false)
+                entry.panel.setFrame(target.offsetBy(dx: Motion.isReduced ? 0 : size.width + Self.margin, dy: 0), display: false)
                 entry.panel.alphaValue = 0
                 entry.panel.orderFrontRegardless()
             }

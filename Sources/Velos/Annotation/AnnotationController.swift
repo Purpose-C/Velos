@@ -61,8 +61,12 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     private var resizing: (handle: Annotation.ResizeHandle, original: Annotation, recordedUndo: Bool)?
     private var textView: NSTextView?
     private var textTopLeft: CGPoint = .zero
+    /// 正在改的是哪段写好的文字（双击它打开的）；新写的为 nil
+    private var editedTextID: UUID?
 
     var isEditingText: Bool { textView != nil }
+    /// 正在打字的输入框上（指针是 I 形）
+    func isOverTextEditor(_ point: CGPoint) -> Bool { textView?.frame.contains(point) == true }
 
     init(base: BaseImage) {
         renderer = AnnotationRenderer(base: base)
@@ -77,7 +81,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     func render(in ctx: CGContext) {
         ctx.saveGState()
         if !canvasBounds.isEmpty { ctx.clip(to: canvasBounds) }
-        renderer.draw(document.annotations, in: ctx)
+        renderer.draw(document.annotations.filter { $0.id != editedTextID }, in: ctx)   // 正在改的文字由输入框显示
         if let inProgress {
             renderer.draw(inProgress, in: ctx)
         }
@@ -154,7 +158,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     /// 鼠标正好在其上的标注（有重叠时取最上面的）。范围外看不见的部分点不中
     func annotation(at point: CGPoint) -> Annotation? {
         guard canvasBounds.isEmpty || canvasBounds.contains(point) else { return nil }
-        return document.annotations.last { $0.contains(point) }
+        return document.annotations.last { $0.id != editedTextID && $0.contains(point) }
     }
 
     /// 在范围内（含边上）的控制点：范围外的看不见，不画也点不中
@@ -244,6 +248,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         selected = changed
         document.replace(selected)
         renderer.clearPatch(for: selected.id)
+        applyStyleToTextView()
         redraw()
         onChange?()
     }
@@ -298,8 +303,9 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
     // MARK: - 鼠标
 
     /// 返回 true 表示这次按下由标注处理
+    /// - Parameter clicks: 连着点的第几下（双击写好的文字：接着改）
     @discardableResult
-    func mouseDown(at point: CGPoint, shift: Bool) -> Bool {
+    func mouseDown(at point: CGPoint, shift: Bool, clicks: Int = 1) -> Bool {
         // 正在输入文字时点别处：先确认这段文字
         if isEditingText {
             endTextEditing()
@@ -315,6 +321,11 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         if let hit = annotation(at: point) {
             selectedID = hit.id
             lastStyleEdit = nil
+            if clicks == 2, case .text(let string, let topLeft) = hit.shape {
+                beginTextEditing(at: topLeft, replacing: (hit.id, string), caret: point)
+                redraw()
+                return true
+            }
             moving = (point, hit, false)
             redraw()
             onChange?()
@@ -461,10 +472,14 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
 
     // MARK: - 文字输入
 
-    private func beginTextEditing(at point: CGPoint) {
+    /// - Parameters:
+    ///   - old: 改写好的哪一段；新写的为 nil
+    ///   - caret: 光标放在离这里最近的字旁边
+    private func beginTextEditing(at topLeft: CGPoint, replacing old: (id: UUID, string: String)? = nil, caret: CGPoint? = nil) {
         guard let hostView else { return }
-        let fontSize = style.size
-        let textView = NSTextView(frame: CGRect(x: point.x, y: point.y - fontSize * 1.3, width: 40, height: fontSize * 1.3))
+        editedTextID = old?.id
+        let fontSize = textStyle.size
+        let textView = NSTextView(frame: CGRect(x: topLeft.x, y: topLeft.y - fontSize * 1.3, width: 40, height: fontSize * 1.3))
         textView.delegate = self
         textView.isRichText = false
         textView.importsGraphics = false
@@ -483,14 +498,23 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         textView.layer?.cornerRadius = 2
         hostView.addSubview(textView)
         self.textView = textView
-        textTopLeft = point
+        textTopLeft = topLeft
+        if let old { textView.string = old.string }
         applyStyleToTextView()
         hostView.window?.makeFirstResponder(textView)
+        if let caret { textView.setSelectedRange(NSRange(location: textView.characterIndexForInsertion(at: textView.convert(caret, from: hostView)), length: 0)) }
         onChange?()
+    }
+
+    /// 输入框里文字的样式：改写好的文字时是它自己的，新写的是文字工具现在的
+    private var textStyle: AnnotationStyle {
+        guard let old = editedTextID.flatMap({ document.annotation(withID: $0) }) else { return style }
+        return AnnotationStyle(color: old.color, size: old.size, opacity: old.opacity, filled: old.filled)
     }
 
     private func applyStyleToTextView() {
         guard let textView else { return }
+        let style = textStyle
         // 有底色时：输入框也显示底色，文字自动用白 / 黑字，看到的就是完成后的样子
         let foreground = style.filled ? Annotation.textColor(onBackground: style.color) : style.color
         let attributes = Annotation.textAttributes(color: foreground, fontSize: style.size)
@@ -507,7 +531,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
         layoutManager.ensureLayout(for: container)
         let used = layoutManager.usedRect(for: container).size
-        let lineHeight = Annotation.textFont(size: style.size).boundingRectForFont.height
+        let lineHeight = Annotation.textFont(size: textStyle.size).boundingRectForFont.height
         let size = CGSize(width: max(ceil(used.width) + 4, 20), height: max(ceil(used.height), ceil(lineHeight)))
         textView.frame = CGRect(x: textTopLeft.x, y: textTopLeft.y - size.height, width: size.width, height: size.height)
     }
@@ -535,7 +559,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         }
     }
 
-    /// 结束文字输入：有内容就作为标注保存，空的直接丢弃
+    /// 结束文字输入：新写的有内容就作为标注保存，空的直接丢弃；改写好的就换成新内容，删空了就去掉它
     func endTextEditing() {
         guard let textView else { return }
         self.textView = nil
@@ -544,12 +568,29 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         textView.delegate = nil
         textView.removeFromSuperview()
         window?.makeFirstResponder(nil)
-        if !string.isEmpty {
+        if let id = editedTextID {
+            editedTextID = nil
+            replaceText(of: id, with: string)
+        } else if !string.isEmpty {
             document.add(Annotation(shape: .text(string, topLeft: textTopLeft), color: style.color, size: style.size, opacity: style.opacity,
                                     filled: style.filled))
-            redraw()
         }
+        redraw()
         onChange?()
+    }
+
+    private func replaceText(of id: UUID, with string: String) {
+        guard var old = document.annotation(withID: id), case .text(let before, let topLeft) = old.shape, before != string else { return }
+        guard !string.isEmpty else {
+            document.remove(id: id)
+            if selectedID == id { selectedID = nil }
+            return
+        }
+        document.recordUndo()
+        lastStyleEdit = nil
+        old.shape = .text(string, topLeft: topLeft)
+        document.replace(old)
+        renderer.clearPatch(for: id)
     }
 
     #if DEBUG

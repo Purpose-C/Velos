@@ -49,7 +49,6 @@ class ValueSlider: WarmControl {
         cursor(at: convert(event.locationInWindow, from: nil)).set()
     }
 
-
     private var track: CGRect {
         CGRect(x: 8 + titleWidth, y: bounds.midY - 2, width: max(10, bounds.width - 58 - titleWidth), height: 4)
     }
@@ -109,19 +108,40 @@ class ValueSlider: WarmControl {
         cursor(at: convert(event.locationInWindow, from: nil)).set()
     }
 
-    /// 在拉条上滚动：每次一格，精确微调
+    /// 在拉条上滚动微调：往上、往右变大（和「自然滚动」开没开无关）。
+    /// 滚轮一格走一步；触控板按手指移动的距离走，抬手后的惯性不算（不然轻轻一滑就到头）
     override func scrollWheel(with event: NSEvent) {
-        let delta = event.scrollingDeltaY == 0 ? event.scrollingDeltaX : event.scrollingDeltaY
+        guard isEnabled, event.momentumPhase == [] else { return }
+        if event.phase == .began { scrolled = 0 }
+        let sign: CGFloat = event.isDirectionInvertedFromDevice ? -1 : 1
+        let up = event.scrollingDeltaY * sign, right = event.scrollingDeltaX * -sign
+        let delta = abs(right) > abs(up) ? right : up
         guard delta != 0 else { return }
-        set(value + (delta > 0 ? scrollStep : -scrollStep))
+        guard event.hasPreciseScrollingDeltas else { return set(value + (delta > 0 ? scrollStep : -scrollStep)) }
+        scrolled += delta
+        let steps = (scrolled / Self.scrollDistance).rounded(.towardZero)
+        guard steps != 0 else { return }
+        scrolled -= steps * Self.scrollDistance
+        set(value + steps * scrollStep)
     }
 
     var scrollStep: CGFloat { step }
+    /// 触控板上手指移动多远走一步（点）
+    static let scrollDistance: CGFloat = 8
+    /// 触控板上还没走满一步的距离
+    private var scrolled: CGFloat = 0
 
     private func pick(_ event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         set(minimum + (p.x - track.minX) / track.width * (maximum - minimum))
     }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .slider }
+    override func accessibilityLabel() -> String? { title ?? toolTip }
+    override func accessibilityValue() -> Any? { format(value) }
+    override func accessibilityPerformPress() -> Bool { false }
+    override func accessibilityPerformIncrement() -> Bool { set(value + scrollStep); return true }
+    override func accessibilityPerformDecrement() -> Bool { set(value - scrollStep); return true }
 
     /// 按 step 取整，限制在范围内；变了才回调
     func set(_ newValue: CGFloat) {

@@ -1,7 +1,7 @@
 import AppKit
 
 /// 区域选择的交互逻辑（截图和录屏共用）：
-/// 悬停识别窗口、单击选中窗口、拖拽新建选区、拖动移动、8 个控制点和四条边调整大小、方向键微调。
+/// 悬停识别窗口、单击选中窗口、拖拽新建选区（按住空格挪位置）、拖动移动、8 个控制点和四条边调整大小、方向键微调。
 ///
 /// 只管理几何状态，不负责绘制。坐标统一为 AppKit 全局坐标（单位：点），
 /// 选区始终对齐到所在屏幕的像素网格，保证显示的就是最终裁剪出来的像素。
@@ -68,6 +68,10 @@ final class RegionSelector {
     /// 单击选中的整个窗口（之后移动、调整过选区就不再算）
     private var selectedWholeWindow: DetectedWindow?
     private var interaction: Interaction = .idle
+    /// 按着空格：正在拖出来的选区整个跟着鼠标走，松开空格接着调大小（和系统截图一样）
+    var isSpaceDown = false
+    /// 按下空格那一刻：鼠标、起点和选区的位置
+    private var carrying: (start: CGPoint, anchor: CGPoint, selection: CGRect)?
 
     /// 按下后移动超过这个距离才算拖拽，否则算单击
     private let dragThreshold: CGFloat = 3
@@ -141,6 +145,7 @@ final class RegionSelector {
     }
 
     func mouseDown(at point: CGPoint) {
+        isSpaceDown = false   // 真的还按着时，按键重复马上会再送来；松开的消息没收到时不会一直卡在挪位置
         if let selection, let id = selectionDisplayID, screens[id] != nil {
             if let handle = handle(at: point, in: selection) {
                 interaction = .resizing(handle: handle, original: selection)
@@ -165,13 +170,23 @@ final class RegionSelector {
             guard hypot(point.x - anchor.x, point.y - anchor.y) >= dragThreshold else { return }
             // 开始拖拽新选区：旧选区和窗口高亮都清掉
             interaction = .creating(anchor: anchor)
+            carrying = nil
             selectionDisplayID = id
             selectedWholeWindow = nil
             clearHover()
             updateCreating(from: anchor, to: point)
 
         case .creating(let anchor):
-            updateCreating(from: anchor, to: point)
+            guard isSpaceDown, let selection, let screen = selectionScreen else {
+                carrying = nil
+                return updateCreating(from: anchor, to: point)
+            }
+            let from = carrying ?? (point, anchor, selection)
+            carrying = from
+            let now = moved(from.selection, by: CGSize(width: point.x - from.start.x, height: point.y - from.start.y), within: screen)
+            self.selection = now
+            interaction = .creating(anchor: CGPoint(x: from.anchor.x + now.minX - from.selection.minX,
+                                                    y: from.anchor.y + now.minY - from.selection.minY))
 
         case .moving(let start, let original):
             guard let screen = selectionScreen else { return }

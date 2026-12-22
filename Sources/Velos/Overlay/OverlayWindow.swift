@@ -46,6 +46,10 @@ final class OverlayWindow: NSPanel {
         _ = handler?.overlayKeyDown(event)
     }
 
+    override func keyUp(with event: NSEvent) {
+        handler?.overlayKeyUp(event)
+    }
+
     override func resignKey() {
         super.resignKey()
         handler?.overlayDidResignKey()

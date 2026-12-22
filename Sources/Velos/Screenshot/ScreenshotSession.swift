@@ -658,6 +658,8 @@ final class ScreenshotSession: OverlayEventHandler {
             break   // 还没有画过标注：没有可撤销的，吞掉按键（不发出提示音）
         case kVK_ANSI_C where modifiers.isEmpty:
             copyColor()
+        case kVK_Space where modifiers.isEmpty:
+            selector.isSpaceDown = true
         case _ where mode == .region:
             // 方向键微调选区 1 像素，Shift + 方向键 10 像素（只在截图界面内有效，不是全局快捷键）
             guard let direction = ArrowKey.direction(event.keyCode), let step = ArrowKey.step(modifiers) else { return false }
@@ -666,6 +668,10 @@ final class ScreenshotSession: OverlayEventHandler {
             return false
         }
         return true
+    }
+
+    func overlayKeyUp(_ event: NSEvent) {
+        if Int(event.keyCode) == kVK_Space { selector.isSpaceDown = false }
     }
 
     /// 输入文字时，⌥A 和 ⌘S 也要由截图界面处理（否则 ⌥A 会在输入框里打出 å）
@@ -702,6 +708,7 @@ final class ScreenshotSession: OverlayEventHandler {
         }
         // 调色盘开着时是箭头（点调色盘外面只是关掉它）
         if toolbar.isShowingColorPicker { return .arrow }
+        if let annotator, let p = canvasPoint(point), annotator.isOverTextEditor(p) { return .iBeam }
         // 选中标注的控制点上（或正在拖控制点）：调整大小的箭头
         if let annotator, let p = canvasPoint(point), let cursor = annotator.resizeCursor(at: p) { return cursor }
         // 选着标注工具时，选区的 8 个控制点上（或正在拖它们）：调整选区大小的箭头
@@ -730,7 +737,7 @@ final class ScreenshotSession: OverlayEventHandler {
         refresh()
     }
 
-    func overlayMouseDown(at point: NSPoint) {
+    func overlayMouseDown(at point: NSPoint, clicks: Int = 1) {
         track(point)
         mouseOwner = .none
         // 选着标注工具时按在选区的控制点上：调整选区大小（选中标注自己的控制点优先）
@@ -744,7 +751,7 @@ final class ScreenshotSession: OverlayEventHandler {
         }
         // 点中已有的标注（任何时候都可以选中、拖动），或选着工具在画新的标注
         if let annotator, let p = canvasPoint(point),
-           annotator.mouseDown(at: p, shift: NSEvent.modifierFlags.contains(.shift)) {
+           annotator.mouseDown(at: p, shift: NSEvent.modifierFlags.contains(.shift), clicks: clicks) {
             mouseOwner = .annotator
             refresh()
             return

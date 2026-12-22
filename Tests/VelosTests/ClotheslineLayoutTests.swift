@@ -50,6 +50,9 @@ import Testing
         #expect(photo.width <= ClotheslineLayout.photoMaxSize.width + 0.01 && photo.height <= ClotheslineLayout.photoMaxSize.height + 0.01)
         let card = CGRect(x: 0, y: 0, width: photo.width + CardFrame.inset * 2, height: photo.height + CardFrame.inset * 2)
         #expect(card.contains(CornerButton.hitRect) && CornerButton.hitRect.contains(CornerButton.frame))
+        // 快速查看从图本身的位置放大出来：在卡片里、不碰到边
+        let frame = ClotheslineLayout.imageFrame(in: card, size: image, floats: floats)
+        #expect(frame.size == shown && card.insetBy(dx: CardFrame.inset - 0.01, dy: CardFrame.inset - 0.01).contains(frame))
         // 一般比例的框选截图：正好铺满，四周不留空
         if !floats { #expect(abs(shown.width - photo.width) < 0.01 && abs(shown.height - photo.height) < 0.01) }
     }

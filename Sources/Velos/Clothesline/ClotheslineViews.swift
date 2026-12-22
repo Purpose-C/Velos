@@ -34,6 +34,14 @@ enum ClotheslineLayout {
         return CGSize(width: size.width * scale, height: size.height * scale)
     }
 
+    /// 图在卡片里的位置（card：卡片在屏幕上的位置，原点在左下角）。浮着的图四周还留了边，上面窄、下面宽
+    nonisolated static func imageFrame(in card: CGRect, size: CGSize, floats: Bool) -> CGRect {
+        let room = floats ? CardFrame.floatInsets : EdgeInsets()
+        let image = imageSize(for: size, floats: floats)
+        return CGRect(x: card.midX + (room.leading - room.trailing) / 2 - image.width / 2,
+                      y: card.midY + (room.bottom - room.top) / 2 - image.height / 2, width: image.width, height: image.height)
+    }
+
     /// 太扁或太长，铺不满最小的照片区域
     nonisolated static func isThin(_ size: CGSize) -> Bool {
         let image = imageSize(for: size, floats: false)
@@ -144,20 +152,21 @@ struct ClotheslineView: View {
                         .allowsHitTesting(shown > 0.5)
                         .zIndex(index < pinned ? 1 : 0)   // 别的从钉住的后面滑过去
                         // 挂上来：从上面落下；拿走（拖走、取下）：缩小淡出
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -30)),
-                                                removal: .scale(scale: 0.4, anchor: .top).combined(with: .opacity)))
+                        .transition(Motion.isReduced ? .opacity
+                                    : .asymmetric(insertion: .opacity.combined(with: .offset(y: -30)),
+                                                  removal: .scale(scale: 0.4, anchor: .top).combined(with: .opacity)))
                         .position(x: x, y: ropeY - ClotheslineLayout.pinAbove + (ClotheslineLayout.panelHeight - ropeY) / 2)
                 }
             }
             // 卡片的位置在这个坐标里量：不跟着绳子滑下来 / 收上去的那段动画走，量到的始终是挂好时的位置
             // （截图飞过来时绳子还在往下滑，量窗口坐标会量到半空中，飞过头）
             .coordinateSpace(name: ClotheslineLayout.space)
-            .animation(.spring(response: 0.55, dampingFraction: 0.78), value: items.map(\.id))
-            .animation(.spring(response: 0.55, dampingFraction: 0.78), value: items.map(\.pinned))
+            .animation(Motion.animation(.spring(response: 0.55, dampingFraction: 0.78)), value: items.map(\.id))
+            .animation(Motion.animation(.spring(response: 0.55, dampingFraction: 0.78)), value: items.map(\.pinned))
             .animation(.easeInOut(duration: 0.3), value: items.isEmpty)
             // 收起时整条绳子藏在屏幕顶上，从菜单栏下面滑出来，就像自动隐藏的程序坞
             .offset(y: model.revealed ? 0 : -(ClotheslineLayout.panelHeight + 12))
-            .animation(model.revealed ? .spring(response: 0.42, dampingFraction: 0.82) : .easeIn(duration: 0.22),
+            .animation(model.revealed ? Motion.animation(.spring(response: 0.42, dampingFraction: 0.82)) : .easeIn(duration: 0.22),
                        value: model.revealed)
         }
         .onPreferenceChange(HitRectsKey.self) { rects in
@@ -260,9 +269,8 @@ struct PeggedView: View {
             .overlay(PhotoEdge(cornerRadius: CardFrame.radius - CardFrame.inset))
             .padding(CardFrame.inset)
             .glassFrame(cornerRadius: CardFrame.radius)
-            // 选中只在右上角打个勾（不加边框）
+            // 选中：下边中间打个勾（不加边框）
             .overlay(alignment: .bottom) {
-                // 选中：下边中间打个勾（四个角是按钮）
                 if selected {
                     Image(systemName: "checkmark.circle.fill")
                         .symbolRenderingMode(.palette)
@@ -314,7 +322,7 @@ struct PeggedView: View {
 
     private func arrive() {
         // 飞过来的那张：飞的过程中它先静止挂好，飞的图正好落在它上面（晃着的话落下时对不上）；落下后自己晃一下
-        if model.flyingID == item.id {
+        if model.flyingID == item.id || Motion.isReduced {
             motion.swing = 0
             motion.arrived = true
             return
@@ -339,7 +347,7 @@ struct PeggedView: View {
     }
 
     private func nudge(_ degrees: Double) {
-        guard model.revealed else { return }
+        guard model.revealed, !Motion.isReduced else { return }
         withAnimation(.easeOut(duration: 0.3)) { motion.swing = degrees }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             withAnimation(.interpolatingSpring(stiffness: 38, damping: 2.4)) { motion.swing = 0 }

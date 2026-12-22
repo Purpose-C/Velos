@@ -8,7 +8,7 @@ enum ScrollAxis: Sendable {
 }
 
 /// 钉在屏幕上的截图：置顶的浮动小窗。
-/// - 单击选中（杏色边框），选中后按 Esc 关闭、⌘C 复制；双击直接关闭
+/// - 单击选中（杏色边框），选中后按 Esc 或 ⌘W 关闭、⌘C 复制；双击直接关闭
 /// - 拖动移动；滚轮 / 触控板双指捏合缩放（以鼠标位置为中心）
 /// - 拖边缘、四个角调整大小：保持长宽比，对面的边 / 角不动（边缘上是暖色的调整大小光标）
 /// - 钉上以后自动选中（显示杏色边框，按 Esc 就能关）
@@ -60,7 +60,7 @@ final class PinWindow: NSPanel {
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         switch Int(event.keyCode) {
-        case kVK_Escape where modifiers.isEmpty:
+        case kVK_Escape where modifiers.isEmpty, kVK_ANSI_W where modifiers == .command:
             close()
         case kVK_ANSI_C where modifiers == .command:
             pinView?.copyToClipboard()

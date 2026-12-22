@@ -212,7 +212,7 @@ final class EditorCanvasView: NSView {
         convert(event.locationInWindow, from: nil)   // 已经换算成原图坐标（bounds）
     }
 
-    override func mouseDown(with event: NSEvent) { editor?.canvasMouseDown(at: point(event)) }
+    override func mouseDown(with event: NSEvent) { editor?.canvasMouseDown(at: point(event), clicks: event.clickCount) }
     override func mouseDragged(with event: NSEvent) {
         editor?.canvasMouseDragged(to: point(event))
         editor?.canvasCursor(at: point(event)).set()

@@ -140,12 +140,14 @@ final class WarmSeparator: NSView {
 
 // MARK: - 按钮
 
-/// 悬停高亮的公共逻辑
+/// 自己画的按钮的公共部分：悬停、按下、旁白（VoiceOver），都和系统按钮一样
 class WarmControl: NSView {
     var action: (() -> Void)?
     var isEnabled = true { didSet { updateAppearance() } }
     private(set) var isHovered = false
     private(set) var isPressed = false
+    /// 在这个按钮上按下了，还没松手
+    private var isTracking = false
     private var trackingArea: NSTrackingArea?
 
     override init(frame: NSRect) {
@@ -167,20 +169,34 @@ class WarmControl: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) { isHovered = true; updateAppearance() }
-    override func mouseExited(with event: NSEvent) { isHovered = false; isPressed = false; updateAppearance() }
+    override func mouseExited(with event: NSEvent) { isHovered = false; updateAppearance() }
 
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
+        isTracking = true
         isPressed = true
         updateAppearance()
     }
 
+    /// 按住拖出去就弹起来，拖回来又按下；松手时在按钮里才算数
+    override func mouseDragged(with event: NSEvent) {
+        guard isTracking else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        guard inside != isPressed else { return }
+        isPressed = inside
+        updateAppearance()
+    }
+
     override func mouseUp(with event: NSEvent) {
-        guard isEnabled, isPressed else { return }
+        guard isTracking else { return }
+        isTracking = false
         isPressed = false
         updateAppearance()
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { action?() }
+        let point = convert(event.locationInWindow, from: nil)
+        if isEnabled, bounds.contains(point) { clicked(at: point) }
     }
+
+    func clicked(at point: CGPoint) { action?() }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -191,6 +207,21 @@ class WarmControl: NSView {
     func updateAppearance() {}
 
     var palette: WarmPalette { WarmPalette(for: self) }
+
+    // MARK: 旁白
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { toolTip }
+    override func accessibilityHelp() -> String? { nil }   // 名字就是提示文字，不念两遍
+    override func accessibilityChildren() -> [Any]? { [] }
+    override func isAccessibilityEnabled() -> Bool { isEnabled }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        clicked(at: CGPoint(x: bounds.midX, y: bounds.midY))
+        return true
+    }
 }
 
 /// 图标按钮（圆角方块）：平时是暖棕色图标，悬停有淡淡的暖色底；选中时是杏色实心 + 白色图标。
@@ -213,10 +244,12 @@ final class ToolbarButton: WarmControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// 点在按钮上任何地方（包括图标）都算按这个按钮
+    /// 点在按钮上任何地方（包括图标）都算按这个按钮；藏起来时要自己让开，系统不会替我们判断
     override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
+        !isHidden && frame.contains(point) ? self : nil
     }
+
+    override func isAccessibilitySelected() -> Bool { isSelected }
 
     /// 更换图标（开关类按钮在开 / 关时显示不同图标）
     func setSymbol(_ symbol: String) {
@@ -294,7 +327,7 @@ final class SlidingSelection {
         } else {
             targetAppear = 0
         }
-        guard animated else {
+        guard animated, !Motion.isReduced else {
             x = targetX; vx = 0
             appear = targetAppear; vAppear = 0
             apply()
@@ -394,9 +427,12 @@ final class PillButton: WarmControl {
 
     override func updateAppearance() { needsDisplay = true }
 
+    override func accessibilityLabel() -> String? { title }
+
     override func draw(_ dirtyRect: NSRect) {
         var fill = color
-        if isPressed { fill = color.blended(withFraction: 0.15, of: .black) ?? color }
+        if !isEnabled { fill = color.withAlphaComponent(0.45) }
+        else if isPressed { fill = color.blended(withFraction: 0.15, of: .black) ?? color }
         else if isHovered { fill = color.blended(withFraction: 0.08, of: .white) ?? color }
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: (bounds.height - 2) / 2,
                                  yRadius: (bounds.height - 2) / 2)
@@ -456,11 +492,16 @@ final class SegmentedPill: WarmControl {
         lens?.setSlots(titles.indices.map(segmentRect), in: bounds)
     }
 
-    override func mouseUp(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(point), !titles.isEmpty else { return }
-        let index = min(Int(point.x / (bounds.width / CGFloat(titles.count))), titles.count - 1)
-        onSelect?(index)
+    override func clicked(at point: CGPoint) {
+        onSelect?(min(Int(point.x / (bounds.width / CGFloat(titles.count))), titles.count - 1))
+    }
+
+    override func accessibilityValue() -> Any? { titles[selectedIndex] }
+
+    /// 旁白的「按下」：换到下一个
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?((selectedIndex + 1) % titles.count)
+        return true
     }
 
     private var track: CGRect { bounds.insetBy(dx: 2, dy: 4) }
@@ -586,6 +627,9 @@ private final class GlassMenuRow: WarmControl {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func updateAppearance() { needsDisplay = true }
+
+    override func accessibilityLabel() -> String? { item.title }
+    override func isAccessibilitySelected() -> Bool { item.isSelected }
 
     override func draw(_ dirtyRect: NSRect) {
         let palette = self.palette

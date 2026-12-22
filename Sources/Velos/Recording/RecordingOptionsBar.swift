@@ -88,10 +88,12 @@ final class RecordingOptionsBar: NSView {
         toggleLens?.setOn(Set(toggles.indices.filter { toggles[$0].isSelected }), animated: window != nil)
     }
 
+    var isMenuOpen: Bool { deviceMenu?.isOpen == true }
+
     /// 关闭下拉菜单；原本是打开的就返回 true（Esc 先关菜单，不退出录屏选区）
     @discardableResult
     func closeMenu() -> Bool {
-        guard let deviceMenu, deviceMenu.isOpen else { return false }
+        guard let deviceMenu, isMenuOpen else { return false }
         deviceMenu.close()
         self.deviceMenu = nil
         return true
@@ -176,7 +178,7 @@ final class RecordingOptionsBar: NSView {
     @MainActor func debugToggleCursor() { toggleCursor() }
     @MainActor func debugSetFrameRate(_ rate: RecordingFrameRate) { setFrameRate(rate) }
     @MainActor func debugShowDeviceMenu() { showDeviceMenu() }
-    var debugMenuFrame: CGRect? { deviceMenu?.isOpen == true ? deviceMenu?.frame : nil }
+    var debugMenuFrame: CGRect? { isMenuOpen ? deviceMenu?.frame : nil }
     #endif
 }
 

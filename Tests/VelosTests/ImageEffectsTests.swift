@@ -154,6 +154,24 @@ import Testing
         #expect(other.hoveredWindow != nil && other.targetWindow == nil)
     }
 
-
-
+    @Test func 拖选时按住空格挪位置_松开接着调大小() {
+        let selector = makeSelector([])
+        selector.mouseDown(at: CGPoint(x: 100, y: 100))
+        selector.mouseDragged(to: CGPoint(x: 300, y: 250))
+        #expect(selector.selection == CGRect(x: 100, y: 100, width: 200, height: 150))
+        selector.isSpaceDown = true
+        selector.mouseDragged(to: CGPoint(x: 300, y: 250))
+        selector.mouseDragged(to: CGPoint(x: 340, y: 230))
+        #expect(selector.selection == CGRect(x: 140, y: 80, width: 200, height: 150))   // 大小不变
+        // 顶到屏幕左下角：停在那里；鼠标回来，大小还在
+        selector.mouseDragged(to: CGPoint(x: 0, y: 0))
+        #expect(selector.selection == CGRect(x: 0, y: 0, width: 200, height: 150))
+        selector.mouseDragged(to: CGPoint(x: 350, y: 300))
+        #expect(selector.selection == CGRect(x: 150, y: 150, width: 200, height: 150))
+        selector.isSpaceDown = false
+        selector.mouseDragged(to: CGPoint(x: 400, y: 400))
+        #expect(selector.selection == CGRect(x: 150, y: 150, width: 250, height: 250))
+        selector.mouseUp(at: CGPoint(x: 400, y: 400))
+        #expect(selector.selection == CGRect(x: 150, y: 150, width: 250, height: 250))
+    }
 }

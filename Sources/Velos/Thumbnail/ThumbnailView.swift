@@ -246,7 +246,11 @@ final class ThumbnailView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         isDragging = false
-        if operation != [] { onDragFinished?() }
+        if operation != [] { return onDragFinished?() ?? () }
+        // 没放成（按了 Esc、那里不收）：拖的时候收不到「鼠标离开」，在这里补上，不然它会一直停着不走
+        guard let window, !window.frame.contains(screenPoint) else { return }
+        isHovered = false
+        onHoverChanged?(false)
     }
 }
 

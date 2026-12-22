@@ -295,6 +295,7 @@ enum DebugUITest {
             editor.canvasMouseDragged(to: CGPoint(x: 190, y: 60))
             editor.canvasMouseUp(at: CGPoint(x: 190, y: 60))
             check("编辑窗口里画标注", editor.debugAnnotator.document.annotations.count == 1)
+            check("编辑窗口：画了还没存，关闭按钮上有个点", editor.debugWindow.isDocumentEdited)
             // 编辑窗口确实显示在最前：屏幕上画布中心的像素 = 截图本身中心的像素（只比对数值，不保存别的内容）
             let canvas = editor.debugCanvas
             let canvasOnScreen = editor.debugWindow.convertToScreen(canvas.convert(canvas.bounds, to: nil))
@@ -1355,7 +1356,7 @@ enum DebugUITest {
 
         check("晾衣绳：用事件分接听鼠标（鼠标在菜单栏、全屏 App 上也收得到）", controller.debugUsesEventTap)
         // 按住 ⌥ 把鼠标移到屏幕最上面：放下来；不按 ⌥ 不放下来
-        let edge = ClotheslineController.topEdge(of: screen)
+        let edge = CGRect(x: screen.frame.minX, y: screen.frame.maxY - 3, width: screen.frame.width, height: 3)
         let hot = CGPoint(x: edge.midX, y: edge.midY)
         controller.debugPointer(at: hot, option: false)
         check("晾衣绳：没按 ⌥ 移到最上面不会放下来", !controller.isRevealed)
@@ -1400,10 +1401,10 @@ enum DebugUITest {
             check("晾衣绳：取下一张，最近截图里也少了这张", model.items.count == 2 && ScreenshotHistory.entries().count == 2)
         }
 
-        // 鼠标离开：0.5 秒后收起，面板和缩略图都释放
+        // 鼠标离开：一会儿后收起，面板和缩略图都释放
         let away = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
         controller.debugPointer(at: away)
-        check("晾衣绳：鼠标离开，开始等 0.5 秒", controller.debugIsWaitingToRetract)
+        check("晾衣绳：鼠标离开，开始等着收起", controller.debugIsWaitingToRetract)
         // 拖走一张、用完菜单之后：多等几秒，但鼠标不回来也会自己收起（以前会一直挂着）
         controller.lingerAfterAction()
         check("晾衣绳：刚做完一件事，鼠标不回来也在等着收起", controller.isRevealed && controller.debugIsWaitingToRetract)

@@ -43,14 +43,14 @@ final class NativeGlassLens {
     /// 只能选一个：选中第几个（nil 表示都不选）
     func select(_ index: Int?, animated: Bool) {
         guard index != model.selected else { return }
-        model.animates = animated
+        model.animates = animated && !Motion.isReduced
         model.selected = index
     }
 
     /// 各自开关：哪几个是开着的
     func setOn(_ indices: Set<Int>, animated: Bool) {
         guard indices != model.on else { return }
-        model.animates = animated
+        model.animates = animated && !Motion.isReduced
         model.on = indices
     }
 }
