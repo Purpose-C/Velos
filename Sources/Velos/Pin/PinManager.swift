@@ -29,7 +29,8 @@ final class PinManager {
             ?? NSScreen.main ?? NSScreen.screens[0]
         let frame = Self.pinFrame(size: size, source: capture.sourceRect, screen: screen.frame, visible: screen.visibleFrame)
 
-        let window = PinWindow(capture: capture, image: image, frame: frame)
+        let window = PinWindow(capture: capture, image: image, frame: frame,
+                               longAxis: PinView.longAxis(for: size, visible: screen.visibleFrame.size))
         windows.append(window)
         // 关闭时移出列表（窗口和整张图随之释放），并注销这个通知
         let id = ObjectIdentifier(window)
@@ -59,7 +60,7 @@ final class PinManager {
             return CGRect(origin: CGPoint(x: origin.x.rounded(), y: origin.y.rounded()), size: s)
         }
         let onScreen = screen.intersects(source)
-        if let axis = PinView.longAxis(for: size) {
+        if let axis = PinView.longAxis(for: size, visible: visible.size) {
             // 长截图：短边按原大小（太宽 / 太高才缩小），长边最多露出可用区域的 85%
             let zoom = axis == .vertical ? min(1, visible.width / size.width) : min(1, visible.height / size.height)
             let shown = axis == .vertical

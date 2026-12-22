@@ -16,7 +16,8 @@ enum ScrollAxis: Sendable {
 /// - ⌘ + 滚轮调整透明度；右键菜单里也有透明度、原始大小、复制、存储
 /// 窗口是「不激活」的面板：选中它不会把正在用的 App 切到后台。
 final class PinWindow: NSPanel {
-    init(capture: CapturedImage, image: CGImage, frame: CGRect) {
+    /// - Parameter longAxis: 长截图沿哪个方向滚动（见 PinView.longAxis）；整张放得下的是 nil
+    init(capture: CapturedImage, image: CGImage, frame: CGRect, longAxis: ScrollAxis?) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         // 比程序坞高一级（不会被程序坞挡住），又低于菜单栏（不挡菜单）；普通的浮动层级会被程序坞盖住
@@ -28,7 +29,7 @@ final class PinWindow: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .utilityWindow
-        contentView = PinView(capture: capture, image: image)
+        contentView = PinView(capture: capture, image: image, longAxis: longAxis)
     }
 
     override var canBecomeKey: Bool { true }
@@ -85,8 +86,17 @@ final class PinView: NSView {
     /// 拖边缘调整大小：边缘往里多宽、角落多大的范围能抓住（钉图很小时按比例缩小，中间总留一块用来移动）
     private static let edgeGrip: CGFloat = 6
     private static let cornerGrip: CGFloat = 14
-    /// 钉图最小多大（点）
+    /// 长截图的窗口最少露出多长（点）
     private static let minimumSide: CGFloat = 40
+    /// 缩小到短边剩这么多就不再缩；本来就比它小的图不能再缩小，但能放大
+    private static let smallestShortSide: CGFloat = 20
+
+    /// 最小能缩到多少
+    private var minimumZoom: CGFloat {
+        let short = min(capture.pointSize.width, capture.pointSize.height)
+        let limit = min(1, Self.smallestShortSide / max(short, 1))
+        return min(max(limit, Self.zoomRange.lowerBound), zoom)   // 钉上时就缩得更小的，不会一滚就跳大
+    }
 
     /// 正在拖边缘：哪个边 / 角、按下时鼠标的位置（屏幕坐标）、窗口的位置和大小、缩放比例
     private struct Resize {
@@ -98,10 +108,10 @@ final class PinView: NSView {
     private var resizing: Resize?
     private var trackingArea: NSTrackingArea?
 
-    init(capture: CapturedImage, image: CGImage) {
+    init(capture: CapturedImage, image: CGImage, longAxis: ScrollAxis?) {
         self.capture = capture
         self.image = image
-        longAxis = Self.longAxis(for: capture.pointSize)
+        self.longAxis = longAxis
         super.init(frame: CGRect(origin: .zero, size: capture.pointSize))
         wantsLayer = true
         layer?.masksToBounds = true   // 长截图只显示窗口里的那一段
@@ -142,11 +152,12 @@ final class PinView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// 长宽比超过 2.5 算长截图
-    static func longAxis(for size: CGSize) -> ScrollAxis? {
+    /// 长截图：长宽比超过 2.5，而且原大小在屏幕上放不下，要滚动着看。
+    /// 一行字、一根窄条这种虽然也很扁、很长，但整张都露着，没有可翻的，和普通截图一样滚轮就是缩放
+    static func longAxis(for size: CGSize, visible: CGSize) -> ScrollAxis? {
         guard size.width > 0, size.height > 0 else { return nil }
-        if size.height / size.width > 2.5 { return .vertical }
-        if size.width / size.height > 2.5 { return .horizontal }
+        if size.height / size.width > 2.5, size.height > visible.height { return .vertical }
+        if size.width / size.height > 2.5, size.width > visible.width { return .horizontal }
         return nil
     }
 
@@ -274,14 +285,14 @@ final class PinView: NSView {
             window.setFrame(frame, display: true)
             return
         }
-        // 缩放：拖边按这条边的方向算，拖角按动得多的那个方向算
+        // 缩放：拖边按这条边的方向算，拖角按动得多的那个方向算；
+        // 很扁、很长的图拖角按长边算——短边只有一点点，手抖几点就会放大好几倍
         let sx = width / f.width, sy = height / f.height
         let scale: CGFloat = switch r.handle {
         case .left, .right: sx
         case .top, .bottom: sy
-        default: abs(sx - 1) >= abs(sy - 1) ? sx : sy
+        default: f.width > f.height * 2.5 ? sx : f.height > f.width * 2.5 ? sy : abs(sx - 1) >= abs(sy - 1) ? sx : sy
         }
-        let smallest = Self.minimumSide / min(f.width, f.height)
         // 对面的边 / 角不动：以它为中心缩放（位置用比例表示：0 是左 / 下，1 是右 / 上）
         let (fx, fy): (CGFloat, CGFloat) = switch r.handle {
         case .left: (1, 0.5)
@@ -293,7 +304,7 @@ final class PinView: NSView {
         case .bottomLeft: (1, 1)
         case .bottomRight: (0, 1)
         }
-        setZoom(r.zoom * max(scale, smallest), anchor: CGPoint(x: fx * bounds.width, y: fy * bounds.height))
+        setZoom(r.zoom * max(scale, 0.01), anchor: CGPoint(x: fx * bounds.width, y: fy * bounds.height))
     }
 
     override func updateTrackingAreas() {
@@ -331,8 +342,8 @@ final class PinView: NSView {
             let alpha = (window.alphaValue + delta * 0.005).clamped(to: Self.opacityRange)
             window.alphaValue = alpha
             showIndicator("透明度 \(Int((alpha * 100).rounded()))%")
-        } else if let longAxis, !event.modifierFlags.contains(.option) {
-            // 长截图：滚轮在窗口里翻看（按住 ⌥ 才是缩放）
+        } else if let longAxis, maxScroll > 0, !event.modifierFlags.contains(.option) {
+            // 长截图：滚轮在窗口里翻看（按住 ⌥ 才是缩放）；缩小到整张都露出来后没有可翻的，滚轮就是缩放
             let raw = longAxis == .vertical ? event.scrollingDeltaY : (event.scrollingDeltaX != 0 ? event.scrollingDeltaX : event.scrollingDeltaY)
             let step = event.hasPreciseScrollingDeltas ? raw : raw * 12
             scrollOffset = min(max(scrollOffset - step, 0), maxScroll)
@@ -352,10 +363,9 @@ final class PinView: NSView {
     /// 以 anchor（视图坐标）为中心缩放，保持该点在屏幕上的位置不变
     private func setZoom(_ newZoom: CGFloat, anchor: CGPoint) {
         guard let window else { return }
-        let clamped = newZoom.clamped(to: Self.zoomRange)
+        let clamped = newZoom.clamped(to: minimumZoom...Self.zoomRange.upperBound)
         let base = capture.pointSize
         var newSize = CGSize(width: (base.width * clamped).rounded(), height: (base.height * clamped).rounded())
-        guard newSize.width >= 20, newSize.height >= 20 else { return }
         // 长截图：窗口最多占屏幕的 85%，多出来的在窗口里滚动；滚动的位置按比例跟着缩放
         if let longAxis, let visible = window.screen?.visibleFrame {
             switch longAxis {
