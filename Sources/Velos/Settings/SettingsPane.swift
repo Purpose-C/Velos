@@ -100,7 +100,7 @@ struct LiquidSelection: View {
         view
             .frame(width: rect.width, height: rect.height)
             .offset(x: rect.minX, y: rect.minY)
-            .animation(animation, value: rect)
+            .animation(Motion.animation(animation), value: rect)
     }
 }
 

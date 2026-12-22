@@ -82,7 +82,7 @@ struct TranslationView: View {
             }
             .buttonStyle(WarmIconButtonStyle(active: model.isPinned))
             .help(model.isPinned ? "取消钉住（⌘P）" : "钉住：置顶、点别处不关闭，可拖动、调整大小（⌘P）")
-            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: model.isPinned)
+            .animation(Motion.animation(.spring(response: 0.3, dampingFraction: 0.6)), value: model.isPinned)
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
