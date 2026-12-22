@@ -69,9 +69,8 @@ enum DebugUITest {
     static func runIfRequested() {
         guard let dir = outputDir else { return }
         ScreenshotOutput.dryRun = true
-        // 原有的检查都按「不带窗口阴影」核对尺寸；窗口阴影在 testNewFeatures 里单独测。最近截图存到输出目录里
+        // 原有的检查都按「不带窗口阴影」核对尺寸；窗口阴影在 testNewFeatures 里单独测
         ScreenshotSession.debugWindowShadow = false
-        ScreenshotHistory.debugDirectory = dir.appendingPathComponent("history", isDirectory: true)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1))
             CaptureCoordinator.shared.beginScreenshot()
@@ -283,6 +282,10 @@ enum DebugUITest {
                       "画布 \(canvasInWindow)，区域 \(scrollInWindow)，比例 \(magnificationBefore) → \(editor.debugZoomView.magnification)")
                 // 窗口边缘那一圈不设画布的光标（留给系统显示调整大小的箭头）
                 window.invalidateCursorRects(for: editor.debugCanvas)
+                window.setFrame(before.insetBy(dx: 0, dy: 40), display: true)
+                let whole = editor.debugZoomView.contentView.documentVisibleRect
+                check("编辑窗口拉小后图片跟着缩小，整张都看得见", editor.debugZoomView.magnification < 0.9
+                      && whole.height >= editor.debugCanvas.frame.height, "比例 \(editor.debugZoomView.magnification)，看得见 \(whole)")
                 window.setFrame(before, display: true)
                 check("编辑窗口可以调整大小、缩放，图片区域跟着变、工具栏保持居中",
                       window.styleMask.contains(.resizable) && window.standardWindowButton(.zoomButton)?.isEnabled == true
@@ -366,8 +369,8 @@ enum DebugUITest {
                           && z.minMagnification < 1, "\(long.debugCanvas.frame) \(z.frame)")
                     check("长截图编辑窗口：从最上面看起", abs(visible.maxY - (3000 + AnnotationEditorWindowController.margin * 2)) < 1, "\(visible)")
                     check("长截图编辑窗口：右边有暖色滚动条，下面没有", z.verticalScroller is WarmScroller
-                          && z.verticalScroller?.isHidden == false && z.horizontalScroller?.isHidden != false,
-                          "竖 \(String(describing: z.verticalScroller?.isHidden)) 横 \(String(describing: z.horizontalScroller?.isHidden))")
+                          && z.hasVerticalScroller && z.verticalScroller?.isHidden == false && !z.hasHorizontalScroller,
+                          "竖 \(z.hasVerticalScroller) 横 \(z.hasHorizontalScroller)")
                     let canvasInWindow = long.debugCanvas.convert(long.debugCanvas.bounds, to: nil)
                     let zoomInWindow = z.convert(z.bounds, to: nil)
                     check("长截图编辑窗口：图片四周留出暖色边距（看得清边界）",
@@ -1298,7 +1301,7 @@ enum DebugUITest {
               ["截图", "录屏", "截屏翻译", "晾衣绳", "设置…", "退出 Velos"].allSatisfy(titles.contains)
               && !titles.contains { ["截取上次区域", "延时截图", "最近截图", "识别文字"].contains($0) }, "\(titles)")
 
-        // 7. 最近截图：上面几次截图都记下了；重新复制、钉到屏幕；最多 20 张；清空
+        // 7. 最近截图：上面几次截图都记下了；重新复制、钉到屏幕；超出张数的移走；清空
         try? await Task.sleep(for: .milliseconds(500))
         let entries = ScreenshotHistory.entries()
         check("最近截图：记下了刚才的截图", entries.count == 2, "\(entries.count) 张")
@@ -1313,7 +1316,7 @@ enum DebugUITest {
             pinned?.close()
         }
         do {
-            for i in 0..<22 {
+            for i in 0..<ScreenshotHistory.retention + 2 {
                 // 每张大小不同：像素完全一样的图只挂一次
                 let image = DebugUITest.tinyImage(width: 20 + i, height: 20)
                 if let png = ImageEncoder.encode(image, format: .png, quality: 1, scale: 1) {

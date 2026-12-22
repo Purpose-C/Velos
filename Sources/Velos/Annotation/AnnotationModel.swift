@@ -113,17 +113,12 @@ enum ToolStyleMemory {
     private static let key = "annotationToolStyles"
     private static var styles: [AnnotationTool: AnnotationStyle]?
 
-    /// 自测时用单独的设置文件，不改用户自己的记忆
     private static let defaults: UserDefaults = {
         #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        if environment["VELOS_UITEST"] != nil || environment["VELOS_SHOWCASE"] != nil,
-           let test = UserDefaults(suiteName: "local.velos.uitest") {
-            test.removeObject(forKey: key)
-            return test
-        }
+        // 自测从默认的样式开始，不用用户上次选的
+        if AppIdentity.selfTestDirectory != nil { AppIdentity.defaults.removeObject(forKey: key) }
         #endif
-        return .standard
+        return AppIdentity.defaults
     }()
 
     static func style(for tool: AnnotationTool) -> AnnotationStyle {
@@ -182,7 +177,7 @@ enum ToolStyleMemory {
     /// 自测结束：删掉测试用的设置
     static func debugCleanUp() {
         styles = nil
-        if defaults !== UserDefaults.standard { defaults.removePersistentDomain(forName: "local.velos.uitest") }
+        if AppIdentity.selfTestDirectory != nil { defaults.removeObject(forKey: key) }
     }
     #endif
 }

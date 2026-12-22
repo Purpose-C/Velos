@@ -108,7 +108,7 @@ enum EngineCrypto {
 enum EngineKeychain {
     #if DEBUG
     /// 调试版用单独的条目：不读正式版存的 Key（签名不同，读的时候系统会弹窗要求允许），自测写入的测试 Key 也不会碰到正式版的
-    static let service = "local.velos.Velos.debug.engines"
+    static let service = (AppIdentity.selfTestDirectory == nil ? "local.velos.Velos.debug" : AppIdentity.selfTestID) + ".engines"
     #else
     static let service = "local.velos.Velos.engines"
     #endif

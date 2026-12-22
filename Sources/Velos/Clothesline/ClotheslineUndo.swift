@@ -110,7 +110,7 @@ final class ClotheslineUndo {
             let ext = file.pathExtension.lowercased()
             // 截图本身：取下的进废纸篓；缩略图、拖走的：直接删
             if disposal == .trash, ext == "png" {
-                if (try? manager.trashItem(at: file, resultingItemURL: nil)) == nil { try? manager.removeItem(at: file) }
+                if (try? ScreenshotHistory.trash(file)) == nil { try? manager.removeItem(at: file) }
             } else {
                 try? manager.removeItem(at: file)
             }

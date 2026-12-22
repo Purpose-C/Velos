@@ -60,8 +60,8 @@ enum DebugSplitTest {
             let prefs = Preferences.shared
             let savedHotkey = prefs.screenshotHotkey, savedIcon = prefs.showMenuBarIcon
             let newHotkey = Hotkey(keyCode: UInt32(kVK_ANSI_K), carbonModifiers: UInt32(optionKey | shiftKey))
-            UserDefaults.standard.set(newHotkey.stored, forKey: "screenshotHotkey")
-            UserDefaults.standard.set(!savedIcon, forKey: "showMenuBarIcon")
+            AppIdentity.defaults.set(newHotkey.stored, forKey: "screenshotHotkey")
+            AppIdentity.defaults.set(!savedIcon, forKey: "showMenuBarIcon")
             SettingsLauncher.applyChangedPreferences()
             check("设置进程改了设置：Velos 读到了新设置", prefs.screenshotHotkey == newHotkey && prefs.showMenuBarIcon == !savedIcon)
             check("设置进程改了快捷键：Velos 按新的快捷键注册", HotkeyManager.shared.hotkey(for: .screenshot) == newHotkey)

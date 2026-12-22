@@ -43,8 +43,8 @@ final class ScreenshotHistory {
     private var observer: AnyCancellable?
 
     #if DEBUG
-    /// 自测：历史存到这里，不碰正式的历史文件夹
-    nonisolated(unsafe) static var debugDirectory: URL?
+    /// 自测：历史存到这里，不碰用户的历史文件夹（单元测试自己指定；界面自测放在输出目录里）
+    nonisolated(unsafe) static var debugDirectory = AppIdentity.selfTestDirectory?.appendingPathComponent("history", isDirectory: true)
     #endif
 
     private init() {}
@@ -221,13 +221,17 @@ final class ScreenshotHistory {
     /// 只留最新的 retention 张（钉住的不算、也不动），更早的原图移到废纸篓，还能找回来
     nonisolated private static func prune() {
         for old in entries().filter({ !$0.pinned }).dropFirst(retention) {
-            #if DEBUG
-            // 自测的图直接删掉，不放进用户的废纸篓
-            if debugDirectory != nil { try? FileManager.default.removeItem(at: old.url) }
-            #endif
-            try? FileManager.default.trashItem(at: old.url, resultingItemURL: nil)
+            try? trash(old.url)
             try? FileManager.default.removeItem(at: old.thumbnailURL)
         }
+    }
+
+    /// 移到废纸篓。自测造的图直接删掉，不放进用户的废纸篓
+    nonisolated static func trash(_ url: URL) throws {
+        #if DEBUG
+        if debugDirectory != nil { return try FileManager.default.removeItem(at: url) }
+        #endif
+        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
     }
 
     /// 2.8.4 及以前录屏、GIF 也挂在绳上，存的是指向原文件的替身：只拿掉替身和它的缩略图，原文件不动
@@ -345,7 +349,7 @@ final class ScreenshotHistory {
             let renamed = directory.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
             do {
                 try manager.moveItem(at: directory, to: renamed)
-                try manager.trashItem(at: renamed, resultingItemURL: nil)
+                try Self.trash(renamed)
                 Log.capture.notice("最近截图：已移到废纸篓")
             } catch {
                 // 移不进废纸篓（例如改名失败）：原样留着，不删
