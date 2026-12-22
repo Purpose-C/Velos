@@ -27,7 +27,6 @@
 /// 长度单位是「设计单位」（玻璃高度 = 120），y 轴向下
 struct LiquidGlassUniforms {
     var color = SIMD4<Float>(0, 0, 0, 1)
-    var surface = SIMD4<Float>(0, 0, 0, 1)
     /// 画布的像素大小
     var size = SIMD2<Float>(1, 1)
     var center = SIMD2<Float>(0, 0)
@@ -39,9 +38,9 @@ struct LiquidGlassUniforms {
     var bevel: Float = 50.4
     /// 弯折带的宽度；0 = 跟着斜面走
     var band: Float = 0
-    /// 0 = 自带颜色的玻璃，1 = 透出后面的画面，2 = 只有光和影（叠在系统玻璃上），
+    /// 1 = 透出后面的画面，2 = 只有颜色、光和影（叠在系统玻璃上，或者后面没什么可弯的），
     /// 3 = 选中透镜：只弯折图标和文字，其他地方透明
-    var mode: Float = 0
+    var mode: Float = 2
     var refract: Float = 0
     var magnify: Float = 0
     var dispersion: Float = 0
@@ -53,13 +52,14 @@ struct LiquidGlassUniforms {
     var blurRim: Float = 1
     /// 颜色盖住多少后面的画面
     var frost: Float = 0
+    /// 有颜色的玻璃（琥珀、珊瑚）：越靠边越厚，颜色越浓，像真的彩色玻璃。0 = 各处一样浓
+    var gather: Float = 0
     var rim: Float = 0.55
     var caustic: Float = 0.08
     var inner: Float = 0.1
     var topReflection: Float = 0.3
     var topBase: Float = 0.02
     var fresnel: Float = 0.02
-    var edgeClear: Float = 0.2
     var shadow: Float = 0.066
     var shadowSoftness: Float = 20.4
     var shadowOffset: Float = 11
@@ -77,11 +77,11 @@ enum LiquidGlassShader {
     using namespace metal;
 
     struct Uniforms {
-        float4 color, surface;
+        float4 color;
         float2 size, center, half_;
         float unit, radius, fieldRadius, bevel, band, mode;
-        float refract_, magnify, dispersion, blurCenter, blurEdge, blurShift, blur, blurRim, frost;
-        float rim, caustic, inner, topReflection, topBase, fresnel, edgeClear;
+        float refract_, magnify, dispersion, blurCenter, blurEdge, blurShift, blur, blurRim, frost, gather;
+        float rim, caustic, inner, topReflection, topBase, fresnel;
         float shadow, shadowSoftness, shadowOffset, opacity, frostOnTop, ring;
     };
 
@@ -106,12 +106,7 @@ enum LiquidGlassShader {
         float t = pow(clamp(-shape(p, u) / u.bevel, 0.0, 1.0), 1.0 / 1.4);
         return sqrt(1.0 - (1.0 - t) * (1.0 - t));
     }
-    static float3 backdrop(texture2d<float> back, float2 d, float lod, constant Uniforms &u) {
-        float2 st = clamp(d * u.unit / u.size, float2(0.0005), float2(0.9995));
-        float4 c = back.sample(smp, st, level(lod));
-        return c.rgb + (1.0 - c.a) * u.surface.rgb;
-    }
-    static float4 icons(texture2d<float> back, float2 d, float lod, constant Uniforms &u) {
+    static float4 backdrop(texture2d<float> back, float2 d, float lod, constant Uniforms &u) {
         return back.sample(smp, clamp(d * u.unit / u.size, float2(0.0005), float2(0.9995)), level(lod));
     }
     // Frosted glass: 32 taps on a golden-angle spiral out to 2.5 deviations.
@@ -124,7 +119,7 @@ enum LiquidGlassShader {
             float r = sqrt(f / 32.0) * 2.5 * sigma;
             float a = f * 2.39996323;
             float w = exp(-0.5 * r * r / (sigma * sigma));
-            sum += backdrop(back, p + r * float2(cos(a), sin(a)), lod, u) * w;
+            sum += backdrop(back, p + r * float2(cos(a), sin(a)), lod, u).rgb * w;
             total += w;
         }
         return sum / total;
@@ -164,7 +159,7 @@ enum LiquidGlassShader {
         // 后面的画面在 mode 2 里看不到：把所有的光写成「原来的颜色 × keep + add」，最后换算成叠加用的颜色和透明度
         float3 glass = float3(0.0), keep = float3(1.0);
         float cover = 0.0;   // mode 3：图标盖住多少
-        if ((u.mode > 0.5 && u.mode < 1.5) || u.mode > 2.5) {
+        if (u.mode < 1.5 || u.mode > 2.5) {
             // Refraction: magnify the middle, bend inwards at the rim, split colours slightly.
             float bendEdge = edge;
             float2 bendDir = dir;
@@ -178,21 +173,14 @@ enum LiquidGlassShader {
             float split = u.dispersion * 0.35;
             float lod = max(mix(u.blurCenter, u.blurEdge, pow(bendEdge, 1.3)) + u.blurShift, 0.0);
             if (u.mode > 2.5) {
-                float4 r = icons(back, at + bend * (1.0 + split), lod, u);
-                float4 g = icons(back, at + bend, lod, u);
-                float4 b = icons(back, at + bend * (1.0 - split), lod, u);
+                float4 r = backdrop(back, at + bend * (1.0 + split), lod, u);
+                float4 g = backdrop(back, at + bend, lod, u);
+                float4 b = backdrop(back, at + bend * (1.0 - split), lod, u);
                 glass = float3(r.r, g.g, b.b);
                 cover = max(max(r.a, g.a), b.a);
-            } else if (u.blur > 0.0) {
-                glass = frosted(back, at + bend, u.blur * mix(1.0, u.blurRim, pow(bendEdge, 1.3)), u);
             } else {
-                glass = float3(backdrop(back, at + bend * (1.0 + split), lod, u).r,
-                               backdrop(back, at + bend, lod, u).g,
-                               backdrop(back, at + bend * (1.0 - split), lod, u).b);
+                glass = frosted(back, at + bend, u.blur * mix(1.0, u.blurRim, pow(bendEdge, 1.3)), u);
             }
-        } else if (u.mode < 0.5) {
-            // Tinted glass: its own colour in the middle, thinning towards the rim.
-            glass = mix(u.surface.rgb, u.color.rgb, 1.0 - edge * u.edgeClear);
         }
 
         // Top reflection.
@@ -200,10 +188,12 @@ enum LiquidGlassShader {
         float3 topDim = dim(1.0 - float3(top));   // 原来是 (1, 1, 0.72)，浅色玻璃上会偏蓝
         glass *= topDim;
         keep *= topDim;
-        if (u.mode > 0.5) {
-            glass = u.mode > 2.5 && u.frostOnTop < 0.5 ? glass + u.color.rgb * u.frost * (1.0 - cover) : mix(glass, u.color.rgb, u.frost);
-            keep *= 1.0 - u.frost;
-        }
+        // 颜色。有颜色的玻璃边上更厚：更浓，也更不透
+        float thick = u.gather * (1.0 - smoothstep(0.0, u.bevel * 0.62, -dist));
+        float3 body = pow(u.color.rgb, float3(1.0 + thick));
+        float frost = mix(u.frost, 1.0, thick * 0.55);
+        glass = u.mode > 2.5 && u.frostOnTop < 0.5 ? glass + body * frost * (1.0 - cover) : mix(glass, body, frost);
+        keep *= 1.0 - frost;
 
         // Inner shading: just inside the rim, a wide band on the left, a deep ring.
         float up = clamp(-dir.y, 0.0, 1.0), right = clamp(dir.x, 0.0, 1.0);
@@ -234,7 +224,8 @@ enum LiquidGlassShader {
         }
 
         // Caustic: warm light gathering inside the bottom edge.
-        glass += float3(1.0, 0.92, 0.86) * smoothstep(0.72, 0.98, depth) * down * u.caustic;
+        // 有颜色的玻璃，聚起来的光也带颜色
+        glass += mix(float3(1.0, 0.92, 0.86), u.color.rgb, u.gather * 0.5) * smoothstep(0.72, 0.98, depth) * down * u.caustic;
 
         float4 inside = float4(clamp(glass, 0.0, 1.0), 1.0);
         if (u.mode > 1.5) {

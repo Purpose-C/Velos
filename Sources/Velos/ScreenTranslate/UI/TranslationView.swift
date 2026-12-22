@@ -347,12 +347,10 @@ private struct DictionaryCard: View {
                 Text("/\(phonetic.text)/").font(.system(size: 12))
                 Image(systemName: speaking ? "stop.fill" : "speaker.wave.2.fill").font(.system(size: 9.5, weight: .semibold))
             }
-            .foregroundStyle(speaking ? Color.accentInk : Color.ink)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .frame(height: 22)
-            .selectable(speaking, cornerRadius: 11)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IconButtonStyle(active: speaking))
         .help("朗读（\(phonetic.label.isEmpty ? "普通话" : phonetic.label + "式发音")）")
     }
 }
@@ -368,20 +366,20 @@ private struct Card<Content: View>: View {
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 8)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.card))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
+        .glassCard(cornerRadius: 18)
     }
 }
 
-/// 小图标按钮：按下时亮一点；active 时是一小块玻璃、杏色图标（和工具栏里选中的一样）
+/// 小图标按钮：一小块玻璃，和旁边的胶囊按钮同一种；active 时染成杏色
 struct IconButtonStyle: ButtonStyle {
     var active = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(active ? Color.accentInk : Color.ink)
-            .selectable(active, cornerRadius: 7)
-            .brightness(configuration.isPressed ? 0.12 : 0)
-            .contentShape(Rectangle())
+            .foregroundStyle(active ? Color.amberInk : Color.ink)
+            .glassButton(active ? Palette.accent.glassy : Palette.glass, isPressed: configuration.isPressed, isEnabled: isEnabled)
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(Capsule())
     }
 }

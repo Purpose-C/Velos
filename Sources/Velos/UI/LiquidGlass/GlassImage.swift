@@ -27,7 +27,7 @@ struct GlassImage {
     }
 
     /// 一圈玻璃管。radius 是外沿的圆角
-    static func frame(_ thickness: CGFloat, radius: CGFloat = 0, scale: CGFloat, color: NSColor, frost: CGFloat = 0.72) -> GlassImage? {
+    static func frame(_ thickness: CGFloat, radius: CGFloat = 0, scale: CGFloat, color: NSColor, frost: CGFloat = 0.55) -> GlassImage? {
         // 拉长的那一段和玻璃隔开两个像素：紧挨着的话，拉长时玻璃的颜色会一路晕进框里面
         let radius = (radius * 2).rounded() / 2, cap = max(thickness, radius) + 2 / scale, side = cap * 2 + 2 / scale
         return cached(Key(size: CGSize(width: side, height: side), scale: scale, color: color, frost: frost, radius: radius, thickness: thickness)) {
@@ -142,7 +142,7 @@ final class GlassBead: NSView {
     /// 玻璃里有多少白：越少越透
     static let frost: CGFloat = 0.42
     /// 开关、拉条的圆钮：几乎是纯白，按住时才变透明
-    static let knobFrost: CGFloat = 0.94
+    static let knobFrost: CGFloat = 0.86
     /// 输入框、分段选择的轨道、小标签的底：灰色的玻璃，有多浓
     static let wellFrost: CGFloat = 0.12
 
@@ -189,9 +189,7 @@ extension LiquidGlassUniforms {
     init(selection glass: CGRect, in canvas: CGRect, scale: CGFloat, press: CGFloat, color: NSColor = .white, frost: CGFloat, cornerRadius: CGFloat? = nil) {
         let unit = min(glass.height, GlassPanel.barHeight) / 120, strength = Float(press), optics: Float = 0.9
         func mix(_ rest: Float, _ moving: Float) -> Float { rest + (moving - rest) * strength }
-        mode = 2
-        self.color = color.glassVector
-        self.frost = Float(frost) * (1 - strength)
+        paint(color, frost: frost * (1 - press))
         size = SIMD2(Float((canvas.width * scale).rounded()), Float((canvas.height * scale).rounded()))
         center = SIMD2(Float((glass.midX - canvas.minX) / unit), Float((canvas.maxY - glass.midY) / unit))
         half = SIMD2(Float(glass.width / 2 / unit), Float(glass.height / 2 / unit))
@@ -206,8 +204,8 @@ extension LiquidGlassUniforms {
         blurEdge = 2.2
         blurShift = Float(log2(max(unit * scale / 2.27, 1e-3)))
         rim = mix(1.1, rim)
-        caustic = mix(0.16, caustic)
-        inner = mix(0.16 * (1 - Float(frost)), inner)   // 越白的里面越干净：开关的圆钮几乎是纯白
+        caustic = mix(0.16 + 0.24 * gather, caustic)
+        inner = mix(0.16 * (1 - Float(frost)) * (1 - 0.5 * gather), inner)   // 越白的里面越干净：开关的圆钮几乎是纯白
         topReflection = mix(0.12 * (1 - Float(frost)), topReflection)
         topBase = mix(0, topBase)
         shadow = mix(0.1 + 0.18 * pow(Float(frost), 3), 0.12)   // 白的圆钮在白底上靠影子分出来
@@ -215,12 +213,17 @@ extension LiquidGlassUniforms {
         shadowOffset = mix(7, 22 * optics)
     }
 
+    /// 玻璃的颜色和浓淡。白的、灰的各处一样；有颜色的越靠边越浓
+    mutating func paint(_ color: NSColor, frost: CGFloat) {
+        self.color = color.glassVector
+        self.frost = Float(frost)
+        gather = color.isTinted ? 1 : 0
+    }
+
     /// 一圈玻璃管，外沿是 side × side 的圆角方形
     init(frame thickness: CGFloat, side: CGFloat, radius: CGFloat, scale: CGFloat, color: NSColor, frost: CGFloat) {
         let unit = thickness / 120
-        mode = 2
-        self.color = color.glassVector
-        self.frost = Float(frost)
+        paint(color, frost: frost)
         size = SIMD2(repeating: Float((side * scale).rounded()))
         center = SIMD2(repeating: Float(side / 2 / unit))
         half = center
@@ -229,9 +232,9 @@ extension LiquidGlassUniforms {
         fieldRadius = self.radius
         ring = Float((thickness - 1 / scale) / unit)   // 里沿退一个像素：抗锯齿的半透明边也不能落进框里
         bevel = 56
-        rim = 1.6
+        rim = 0.9
         caustic = 0.3
-        inner = 0.1
+        inner = 0.05
         topReflection = 0
         topBase = 0
         shadow = 0   // 框里面是要截的内容，一点影子都不能落进去
@@ -239,6 +242,16 @@ extension LiquidGlassUniforms {
 }
 
 extension NSColor {
+    /// 不是白、灰、黑
+    var isTinted: Bool { let c = glassVector; return c.x != c.y || c.y != c.z }
+
+    /// 做成玻璃的颜色：提亮、变淡，透光；边上变浓由着色器管（gather）
+    var glassy: NSColor {
+        let c = glassVector, top = max(c.x, c.y, c.z, 0.01)
+        func lift(_ part: Float) -> CGFloat { CGFloat(part / top) * 0.74 + 0.26 }
+        return NSColor(srgbRed: lift(c.x), green: lift(c.y), blue: lift(c.z), alpha: 0.76)
+    }
+
     /// 传给着色器的颜色
     var glassVector: SIMD4<Float> {
         let c = usingColorSpace(.sRGB) ?? .black

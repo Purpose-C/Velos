@@ -1,53 +1,65 @@
 import AppKit
 import Synchronization
 
-/// Velos 自己画的光标，配合 Velos 的杏色。macOS 没有公开的「移动」光标，系统调整大小的小三角又是黑色的，所以自己画：
-/// 杏色填充 + 深杏色细边 + 白色描边（任何背景上都看得清，和系统光标一样）+ 柔和投影。
+/// Velos 自己画的光标：和工具栏同一套的琥珀色玻璃。macOS 没有公开的「移动」光标，系统调整大小的小三角又是黑色的，所以自己画。
+/// 透光的身子（能看到后面的画面，边上浓、中间淡）+ 左上的高光、右下聚起来的光 + 白边和影子（任何背景上都看得清）。
 /// 用矢量绘制，Retina 屏上自动按像素重画，不会发虚。
 ///
 /// - `NSCursor.snapMove`：四向移动（鼠标在能拖动的标注上）
-/// - `NSCursor.warmResize(angle:outward:)`：一对背靠背的小三角（选区、标注的控制点，拉条的白点）
+/// - `NSCursor.warmResize(angle:outward:)`：一对背靠背的小三角（选区、标注的控制点，拉条的圆钮）
 enum WarmCursor {
     /// 光标图的边长（点），热点在正中
-    static let side: CGFloat = 26
+    static let side: CGFloat = 30
 
-    /// 一种光标的形状：要填充的路径（可以有好几块，各自的颜色）和画完填充后再叠上的东西
-    struct Shape {
-        struct Part {
-            let path: CGPath
-            let fill: NSColor
-            let edge: NSColor
+    /// 一块玻璃：形状和颜色
+    typealias Piece = (path: CGPath, color: NSColor)
+
+    static func draw(_ pieces: [Piece], in ctx: CGContext) {
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        let space = ctx.userSpaceToDeviceSpaceTransform   // 影子按像素算，不跟着坐标放大、翻转
+        func shadow(_ x: CGFloat, _ y: CGFloat, blur: CGFloat, _ color: NSColor) {
+            ctx.setShadow(offset: CGSize(width: x * space.a, height: y * space.d), blur: blur * abs(space.a), color: color.cgColor)
         }
-        var parts: [Part]
-        var overlay: ((CGContext) -> Void)? = nil
-    }
-
-    /// 画一个光标：先画所有部分的白色描边 + 投影（整块描边，再在上面填充，相接处不露白线），再填充、描细边
-    static func draw(_ shape: Shape, in ctx: CGContext) {
-        let outline = CGMutablePath()
-        for part in shape.parts { outline.addPath(part.path) }
+        func clipOutside(_ path: CGPath) {
+            ctx.addRect(bounds)
+            ctx.addPath(path)
+            ctx.clip(using: .evenOdd)
+        }
         ctx.setLineJoin(.round)
-        ctx.setLineCap(.round)
+        let all = CGMutablePath()
+        for piece in pieces { all.addPath(piece.path) }
+        // 影子和一圈白边只画在外面：身子是透的，影子落在里面会发灰
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -0.6), blur: 1.8, color: NSColor.black.withAlphaComponent(0.38).cgColor)
-        ctx.addPath(outline)
-        ctx.setLineWidth(2.6)
+        clipOutside(all)
+        shadow(0, -0.7, blur: 2, .black.withAlphaComponent(0.5))
+        ctx.addPath(all)
+        ctx.setLineWidth(1.5)
         ctx.setStrokeColor(.white)
         ctx.strokePath()
         ctx.restoreGState()
-        for part in shape.parts {
-            ctx.addPath(part.path)
-            ctx.setFillColor(part.fill.cgColor)
-            ctx.fillPath()
-            ctx.addPath(part.path)
-            ctx.setLineWidth(0.7)
-            ctx.setStrokeColor(part.edge.cgColor)
-            ctx.strokePath()
+
+        for (path, color) in pieces {
+            ctx.saveGState()
+            ctx.addPath(path)
+            ctx.clip()
+            ctx.setFillColor(color.glassy.withAlphaComponent(0.7).cgColor)
+            ctx.fill(bounds)
+            // 从边上往里晕：四周厚、颜色浓；光从左上穿过去，在右下聚成一片亮
+            let outside = CGMutablePath()
+            outside.addRect(bounds.insetBy(dx: -side, dy: -side))
+            outside.addPath(path)
+            for (x, y, blur, light) in [(0, 0, 2.6, color), (0.7, -0.7, 1.6, color.blended(withFraction: 0.25, of: Palette.accentInk) ?? color),
+                                        (-0.8, 0.9, 1.4, NSColor.white.withAlphaComponent(0.9))] as [(CGFloat, CGFloat, CGFloat, NSColor)] {
+                shadow(x, y, blur: blur, light)
+                ctx.addPath(outside)
+                ctx.setFillColor(light.withAlphaComponent(1).cgColor)
+                ctx.fillPath(using: .evenOdd)
+            }
+            ctx.restoreGState()
         }
-        shape.overlay?(ctx)
     }
 
-    static func makeCursor(_ shape: @escaping @Sendable (CGPoint) -> Shape) -> NSCursor {
+    static func makeCursor(_ shape: @escaping @Sendable (CGPoint) -> [Piece]) -> NSCursor {
         let image = NSImage(size: CGSize(width: side, height: side), flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             draw(shape(CGPoint(x: side / 2, y: side / 2)), in: ctx)
@@ -56,52 +68,32 @@ enum WarmCursor {
         return NSCursor(image: image, hotSpot: CGPoint(x: side / 2, y: side / 2))
     }
 
-    /// 以 center 为原点、沿 angle 方向 along、向左侧 side 的点
-    static func point(_ center: CGPoint, angle: CGFloat) -> (CGFloat, CGFloat) -> CGPoint {
-        let ux = cos(angle), uy = sin(angle)
-        return { along, side in CGPoint(x: center.x + ux * along - uy * side, y: center.y + uy * along + ux * side) }
-    }
-
     // MARK: - 形状
 
-    /// 四个箭头：细杆 + 圆润的三角箭头，中心白圈里一个墨色小圆点
-    static func move(center c: CGPoint) -> Shape {
-        let shaftHalfWidth: CGFloat = 0.85
-        let headBase: CGFloat = 7.4, headTip: CGFloat = 11.2, headHalfWidth: CGFloat = 3.1
+    /// 尖朝 angle 方向的圆角三角形，底边离中心 gap
+    private static func triangle(_ c: CGPoint, angle: CGFloat, gap: CGFloat, length: CGFloat, halfWidth: CGFloat) -> CGPath {
+        let turn = CGAffineTransform(translationX: c.x, y: c.y).rotated(by: angle)
+        let corners = [CGPoint(x: gap + length, y: 0), CGPoint(x: gap, y: -halfWidth), CGPoint(x: gap, y: halfWidth)]
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: gap, y: 0), transform: turn)
+        for i in [2, 0, 1] { path.addArc(tangent1End: corners[i], tangent2End: corners[(i + 1) % 3], radius: 1.1, transform: turn) }
+        path.closeSubpath()
+        return path
+    }
+
+    /// 四个朝外的三角，中心一颗小珠子
+    static func move(center c: CGPoint) -> [Piece] {
         let arrows = CGMutablePath()
-        for k in 0..<4 {
-            let p = point(c, angle: CGFloat(k) * .pi / 2)
-            arrows.addLines(between: [p(0, -shaftHalfWidth), p(headBase + 0.5, -shaftHalfWidth),
-                                      p(headBase + 0.5, shaftHalfWidth), p(0, shaftHalfWidth)])
-            arrows.closeSubpath()
-            arrows.addLines(between: [p(headTip, 0), p(headBase, -headHalfWidth), p(headBase, headHalfWidth)])
-            arrows.closeSubpath()
-        }
-        return Shape(parts: [.init(path: arrows, fill: Palette.accent, edge: Palette.accentEdge)]) { ctx in
-            ctx.setFillColor(.white)
-            ctx.fillEllipse(in: CGRect(x: c.x - 2.6, y: c.y - 2.6, width: 5.2, height: 5.2))
-            ctx.setFillColor(Palette.deepInk.cgColor)
-            ctx.fillEllipse(in: CGRect(x: c.x - 1.7, y: c.y - 1.7, width: 3.4, height: 3.4))
-        }
+        for k in 0..<4 { arrows.addPath(triangle(c, angle: CGFloat(k) * .pi / 2, gap: 5, length: 6.4, halfWidth: 4)) }
+        arrows.addEllipse(in: CGRect(x: c.x - 2.2, y: c.y - 2.2, width: 4.4, height: 4.4))
+        return [(arrows, Palette.accent)]
     }
 
     /// 两个背靠背的三角：沿 angle 方向一前一后，中间留一点空隙。
-    /// outward 时朝外的是杏色、朝里的是浅杏色（往外拖是放大，一眼看出来）；否则两个一样
-    static func resize(center c: CGPoint, angle: CGFloat, outward: Bool) -> Shape {
-        let p = point(c, angle: angle)
-        // 细长的等腰三角：底边 6.6、高 7.2；两个三角之间空 4.4
-        let gap: CGFloat = 2.2, length: CGFloat = 7.2, halfWidth: CGFloat = 3.3
-        func triangle(_ sign: CGFloat) -> CGPath {
-            let path = CGMutablePath()
-            path.addLines(between: [p(sign * (gap + length), 0), p(sign * gap, -halfWidth), p(sign * gap, halfWidth)])
-            path.closeSubpath()
-            return path
-        }
-        let strong = Shape.Part(path: triangle(1), fill: Palette.accent, edge: Palette.accentEdge)
-        let back = outward
-            ? Shape.Part(path: triangle(-1), fill: Palette.accentPale, edge: Palette.accentPaleEdge)
-            : Shape.Part(path: triangle(-1), fill: Palette.accent, edge: Palette.accentEdge)
-        return Shape(parts: [strong, back])
+    /// outward 时朝外的是琥珀色、朝里的是白玻璃（往外拖是放大，一眼看出来）；否则两个一样
+    static func resize(center c: CGPoint, angle: CGFloat, outward: Bool) -> [Piece] {
+        func one(_ angle: CGFloat) -> CGPath { triangle(c, angle: angle, gap: 2.2, length: 8.4, halfWidth: 4.6) }
+        return [(one(angle), Palette.accent), (one(angle + .pi), outward ? Palette.accent.blended(withFraction: 0.6, of: .white) ?? .white : Palette.accent)]
     }
 
     #if DEBUG
@@ -110,7 +102,7 @@ enum WarmCursor {
         let scale: CGFloat = 5
         let backgrounds: [NSColor] = [.white, NSColor(white: 0.18, alpha: 1), Palette.accent,
                                       NSColor(srgbRed: 0.13, green: 0.27, blue: 0.53, alpha: 1)]
-        let shapes: [(CGPoint) -> Shape] = [
+        let shapes: [(CGPoint) -> [Piece]] = [
             move(center:),
             { resize(center: $0, angle: .pi, outward: true) },
             { resize(center: $0, angle: .pi / 2, outward: true) },
@@ -145,7 +137,7 @@ extension NSCursor {
     /// 调整大小的光标（一对背靠背的小三角）。
     /// - Parameters:
     ///   - angle: 「往外」的方向（弧度，0 向右、π/2 向上），取最接近的 45° 方向
-    ///   - outward: true：朝外的三角深、朝里的浅（选区、标注的控制点）；false：两个一样（拉条的白点）
+    ///   - outward: true：朝外的三角深、朝里的浅（选区、标注的控制点）；false：两个一样（拉条的圆钮）
     static func warmResize(angle: CGFloat, outward: Bool) -> NSCursor {
         let octant = (Int((angle / (.pi / 4)).rounded()) % 8 + 8) % 8
         let key = octant * 2 + (outward ? 1 : 0)

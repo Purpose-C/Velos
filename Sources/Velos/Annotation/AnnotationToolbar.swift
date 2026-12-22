@@ -18,14 +18,13 @@ final class AnnotationToolbar: NSView {
     private var toolButtons: [AnnotationTool: ToolbarButton] = [:]
     /// 马赛克、模糊共用的按钮：图标是上次用的那种
     private let coverButton = ToolbarButton(image: nil, help: "")
-    private let coverMenuButton = ToolbarButton(image: VelosIcons.menuArrow, help: "选择马赛克或模糊")
     /// 标出选中的工具，换工具时滑过去
     private let selection = SlidingSelection()
     /// 选中的颜色后面垫着的那一颗
     private let colorSelection = SlidingSelection(style: .init(swell: CGSize(width: 0.2, height: 0.2)))
     private var selectionPlaced = false
     private var actionButtons: [Action: ToolbarButton] = [:]
-    private let doneButton = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "完成（Enter）")
+    private let doneButton: PillButton
     private var colorButtons: [SwatchButton] = []
     private let sizeSlider = SizeSlider()
     private let fillButton = ToolbarButton(symbol: "rectangle.fill", help: "实心")
@@ -33,7 +32,8 @@ final class AnnotationToolbar: NSView {
     private let customColorButton = CustomColorButton()
     private let opacitySeparator = PanelSeparator()
     private let opacitySlider = OpacitySlider()
-    private let blending: NSVisualEffectView.BlendingMode
+    /// 弹出的调色盘、菜单会盖在图片上，总要磨砂
+    private let popoverBlending: NSVisualEffectView.BlendingMode
     /// 截图界面有「长截图」按钮；重新编辑窗口没有
     private let showsLongCapture: Bool
     private var currentColor: NSColor = AnnotationPalette.colors[0]
@@ -50,12 +50,13 @@ final class AnnotationToolbar: NSView {
     #endif
 
     /// - Parameters:
-    ///   - blending: 截图界面 .withinWindow（虚化冻结画面）；编辑窗口同样
+    ///   - blending: 截图界面 .withinWindow（虚化冻结画面）；编辑窗口 nil（下面是平的玻璃底）
     ///   - showsLongCapture: 显示「长截图」按钮（只在截图界面）
-    init(blending: NSVisualEffectView.BlendingMode = .withinWindow, showsLongCapture: Bool = false) {
+    init(blending: NSVisualEffectView.BlendingMode? = .withinWindow, showsLongCapture: Bool = false) {
         mainBar = GlassPanel(blending: blending)
         propertyBar = GlassPanel(blending: blending)
-        self.blending = blending
+        doneButton = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "完成（Enter）", blending: blending)
+        popoverBlending = blending ?? .withinWindow
         self.showsLongCapture = showsLongCapture
         super.init(frame: .zero)
         addSubview(mainBar)
@@ -98,9 +99,8 @@ final class AnnotationToolbar: NSView {
             self.onSelectTool?(self.coverButton.isSelected ? nil : ToolStyleMemory.cover)
         }
         for tool in AnnotationTool.covers { toolButtons[tool] = coverButton }
-        tools.append((coverButton, Self.buttonSize.width))
-        coverMenuButton.action = { [weak self] in self?.toggleCoverMenu() }
-        tools.append((coverMenuButton, ToolbarButton.menuArrowWidth))
+        coverButton.addArrow(help: "选择马赛克或模糊") { [weak self] in self?.toggleCoverMenu() }
+        tools.append((coverButton, ToolbarButton.widthWithArrow))
         mainBar.addGroup(tools)
         selection.contents = { [weak self] in self.map { Array(Set($0.toolButtons.values)) } ?? [] }
         addGroup([actionButton(.undo, symbol: "arrow.uturn.backward", help: "撤销（⌘Z）"),
@@ -169,9 +169,9 @@ final class AnnotationToolbar: NSView {
         if popover is GlassMenu { closePopover(); return }
         guard let host = superview else { return }
         let items = AnnotationTool.covers.map { GlassMenu.Item(id: $0.rawValue, title: $0.title, image: $0.icon, isSelected: $0 == ToolStyleMemory.cover) }
-        let menu = GlassMenu(items: items, blending: blending) { [weak self] id in self?.onSelectTool?(AnnotationTool(rawValue: id)) }
+        let menu = GlassMenu(items: items, blending: popoverBlending) { [weak self] id in self?.onSelectTool?(AnnotationTool(rawValue: id)) }
         show(menu)
-        menu.present(in: host, from: host.convert(coverMenuButton.frame, from: mainBar), avoiding: host.convert(mainBar.frame, from: self),
+        menu.present(in: host, from: host.convert(coverButton.frame, from: mainBar), avoiding: host.convert(mainBar.frame, from: self),
                      below: true)
     }
 
@@ -186,7 +186,7 @@ final class AnnotationToolbar: NSView {
     private func toggleColorPicker() {
         if isShowingColorPicker { closePopover(); return }
         guard let host = superview else { return }
-        let picker = ColorPickerView(color: currentColor, blending: blending)
+        let picker = ColorPickerView(color: currentColor, blending: popoverBlending)
         show(picker)
         picker.onChange = { [weak self] color, opacity in
             self?.onChangeStyle?({

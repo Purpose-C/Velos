@@ -232,7 +232,7 @@ final class HotkeyRecorderField: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         // 一条灰色的玻璃；录制中是杏色的
-        GlassImage.drawPill(around: bounds.insetBy(dx: 1, dy: 1), color: isRecording ? Palette.accent : GlassTrack.gray,
+        GlassImage.drawPill(around: bounds.insetBy(dx: 1, dy: 1), color: isRecording ? Palette.accent.glassy : GlassTrack.gray,
                             frost: isRecording ? 0.42 : GlassBead.wellFrost, in: context)
 
         if isRecording {

@@ -13,28 +13,27 @@ final class RecordingOptionsBar: NSView {
     private let panel: GlassPanel
     private let systemAudioButton = ToolbarButton(symbol: "speaker.wave.2.fill", help: "录制系统声音")
     private let microphoneButton = ToolbarButton(symbol: "mic.fill", help: "录制麦克风")
-    private let deviceButton = ToolbarButton(image: VelosIcons.menuArrow, help: "选择麦克风")
     private let cursorButton = ToolbarButton(symbol: "cursorarrow", help: "录制鼠标指针")
     private let frameRate = SegmentedPill(titles: ["30", "60"], help: "帧率（帧 / 秒）")
-    private let startButton = PillButton(title: "开始录制", symbol: "record.circle", color: Palette.hot,
-                                         help: "开始录制（Enter）")
+    private let startButton: PillButton
     private var deviceMenu: GlassMenu?
 
     init(blending: NSVisualEffectView.BlendingMode = .behindWindow) {
         self.blending = blending
         panel = GlassPanel(blending: blending)
+        startButton = PillButton(title: "开始录制", symbol: "record.circle", color: Palette.hot, help: "开始录制（Enter）", blending: blending)
         super.init(frame: .zero)
         addSubview(panel)
 
         systemAudioButton.action = { [weak self] in self?.toggleSystemAudio() }
         microphoneButton.action = { [weak self] in self?.toggleMicrophone() }
-        deviceButton.action = { [weak self] in self?.showDeviceMenu() }
+        microphoneButton.addArrow(help: "选择麦克风") { [weak self] in self?.showDeviceMenu() }
         cursorButton.action = { [weak self] in self?.toggleCursor() }
         frameRate.onSelect = { [weak self] index in self?.setFrameRate(index == 0 ? .fps30 : .fps60) }
         startButton.action = { [weak self] in self?.onStart?() }
 
         let size = GlassPanel.buttonWidth
-        panel.addGroup([(systemAudioButton, size), (microphoneButton, size), (deviceButton, ToolbarButton.menuArrowWidth), (cursorButton, size)])
+        panel.addGroup([(systemAudioButton, size), (microphoneButton, ToolbarButton.widthWithArrow), (cursorButton, size)])
         panel.addGroup([(frameRate, size * 2 + GlassPanel.spacing)])
         panel.addButton(startButton)
         setFrameSize(panel.frame.size)
@@ -137,7 +136,7 @@ final class RecordingOptionsBar: NSView {
             self?.enableMicrophone()
             self?.changed()
         }
-        menu.present(in: host, from: host.convert(deviceButton.frame, from: panel), avoiding: frame)
+        menu.present(in: host, from: host.convert(microphoneButton.frame, from: panel), avoiding: frame)
         deviceMenu = menu
     }
 

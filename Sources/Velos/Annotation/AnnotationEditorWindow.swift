@@ -21,7 +21,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
     /// 缩放时短暂显示的比例（100% = 原图 1 个像素对应屏幕 1 个像素）
     private let zoomLabel = PillLabel(padding: NSSize(width: 11, height: 4))
     private var zoomLabelTask: Task<Void, Never>?
-    private let toolbar = AnnotationToolbar()
+    private let toolbar = AnnotationToolbar(blending: nil)
     private let annotator: AnnotationController
 
     private static let padding: CGFloat = 16
@@ -83,22 +83,29 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         pixelRatio = capture.scale / screen.backingScaleFactor
         zoomView = EditorZoomView(frame: CGRect(origin: .zero, size: viewSize), canvas: canvas,
                                   maxMagnification: max(1, 4 * pixelRatio / zoom))
-        let contentSize = CGSize(width: max(viewSize.width, 560), height: viewSize.height + toolbarArea)
+        // 玻璃底一直铺到标题栏下面，图片从标题栏下面开始
+        let titleBar = NSWindow.frameRect(forContentRect: .zero, styleMask: .titled).height
+        let contentSize = CGSize(width: max(viewSize.width, 560), height: viewSize.height + toolbarArea + titleBar)
         window = EditorWindow(contentRect: CGRect(origin: .zero, size: contentSize),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init()
 
         window.title = "编辑截图"
         window.allowFullScreen()
-        // 标题栏和窗口底色都是深灰的「桌面」，图片像一张纸放在上面
+        // 整扇窗（连标题栏）和设置窗口一样是一块玻璃，图片像一张纸放在上面
         window.appearance = .velos
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = EditorZoomView.deskColor
+        window.backgroundColor = .clear
+        window.isOpaque = false
         window.identifier = .velosCapturable
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.editor = self
-        let content = EditorBackdrop(frame: CGRect(origin: .zero, size: contentSize))
+        let content = NSView(frame: CGRect(origin: .zero, size: contentSize))
+        let glass = GlassPlate.window()
+        glass.frame = content.bounds
+        glass.autoresizingMask = [.width, .height]
+        content.addSubview(glass)
         zoomView.setFrameOrigin(CGPoint(x: ((contentSize.width - viewSize.width) / 2).rounded(),
                                         y: toolbarArea))
         // 窗口可以拖边缘调整大小、用绿色按钮缩放：图片区域跟着窗口变大变小（工具栏在 windowDidResize 里重新居中）
@@ -137,7 +144,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         window.setFrame(window.frameRect(forContentRect: CGRect(origin: .zero, size: windowSize)), display: false)
         // 最小：工具栏放得下、图片区域还剩一小块（不超过打开时的大小）
         window.contentMinSize = CGSize(width: min(windowSize.width, (toolbar.frame.width + Self.padding * 2).rounded()),
-                                       height: min(windowSize.height, toolbarArea + 180))
+                                       height: min(windowSize.height, toolbarArea + titleBar + 180))
         updateToolbar()
         window.centerOnScreen()
     }

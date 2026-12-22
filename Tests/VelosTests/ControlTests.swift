@@ -142,6 +142,38 @@ import Testing
         #expect(changes == 2)
     }
 
+    @Test func 小箭头紧挨着图标_各点各的() throws {
+        let button = ToolbarButton(image: nil, help: "马赛克")
+        var chosen = 0, opened = 0
+        button.action = { chosen += 1 }
+        button.addArrow(help: "选择") { opened += 1 }
+        let bar = GlassPanel(blending: .withinWindow)
+        bar.addGroup([(button, ToolbarButton.widthWithArrow)])
+        bar.layoutSubtreeIfNeeded(); button.layoutSubtreeIfNeeded()
+        let arrow = try #require(button.arrow)
+        // 图标大约 18 点宽，在左边 40 点的正中间；箭头的中心离它的右边不超过 14 点
+        #expect(arrow.frame.midX - (GlassPanel.buttonWidth / 2 + 9) <= 14)
+        #expect(bar.hitTest(bar.convert(CGPoint(x: 20, y: 17), from: button)) === button)
+        #expect(bar.hitTest(bar.convert(CGPoint(x: arrow.frame.midX, y: 17), from: button)) === arrow)
+        #expect(button.accessibilityPerformPress() && arrow.accessibilityPerformPress())
+        #expect(chosen == 1 && opened == 1)
+        #expect(button.accessibilityChildren()?.first as? ToolbarButton === arrow)
+    }
+
+    @Test func 彩色玻璃上的字看得清() {
+        func light(_ c: SIMD4<Float>) -> Float {
+            func linear(_ v: Float) -> Float { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(c.x) + 0.7152 * linear(c.y) + 0.0722 * linear(c.z)
+        }
+        for (color, ink) in [(Palette.accent, Palette.amberInk), (Palette.hot, Palette.hotInk)] {
+            for behind in [Float(1), 0.7, 0.5] {   // 白的、灰的画面，深色画面上还有一层白玻璃垫着
+                let glass = color.glassy.glassVector
+                let contrast = (light(glass * glass.w + SIMD4(repeating: behind * (1 - glass.w))) + 0.05) / (light(ink.glassVector) + 0.05)
+                #expect(contrast >= 4.5, "\(color) \(behind) \(contrast)")
+            }
+        }
+    }
+
     @Test func 边框里面一点颜色都没有() throws {
         guard LiquidGlassRenderer.shared != nil else { return }   // 没有 Metal 的机器
         for (scale, radius) in [(CGFloat(1), CGFloat(4)), (2, 4), (2, 24), (2, 0)] {

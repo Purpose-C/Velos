@@ -93,19 +93,24 @@ final class ColorPickerView: GlassPopover, NSTextFieldDelegate {
         preview.layer?.borderWidth = 1.5
         preview.layer?.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
         content.addSubview(preview)
-        field.frame = CGRect(x: inset + 34, y: y + 1, width: inner - 34, height: 24)
+        let well = GlassBead(color: GlassTrack.gray, frost: GlassBead.wellFrost)
+        well.frame = CGRect(x: inset + 34, y: y, width: inner - 34, height: 26)
+        content.addSubview(well)
+        field.frame = well.frame.insetBy(dx: 9, dy: 4)
         field.delegate = self
         field.placeholderString = "#FF5733"
         field.font = roundedFont(ofSize: 13, weight: .semibold, monospacedDigits: true)
-        field.bezelStyle = .roundedBezel
+        field.isBordered = false
+        field.drawsBackground = false
+        field.textColor = Palette.ink
         field.focusRingType = .none
         field.toolTip = "输入或粘贴颜色代码，例如 #FF5733、#F53、rgb(255, 87, 51)；按 Enter 确定"
         content.addSubview(field)
         if let clipboard {
             y -= 8 + 26
-            let button = PillButton(title: "使用剪贴板颜色 \(ColorCode.hex(clipboard.color))", symbol: "doc.on.clipboard",
-                                    color: clipboard.color.blended(withFraction: 0.15, of: .black) ?? clipboard.color,
-                                    help: "使用剪贴板里的颜色代码")
+            let button = PillButton(title: "使用剪贴板颜色 \(ColorCode.hex(clipboard.color))", symbol: "circle.fill", color: .white,
+                                    help: "使用剪贴板里的颜色代码", blending: blending)
+            button.symbolColor = clipboard.color
             button.frame = CGRect(x: inset, y: y, width: inner, height: 26)
             button.action = { [weak self] in
                 self?.apply(clipboard.color, opacity: clipboard.opacity)

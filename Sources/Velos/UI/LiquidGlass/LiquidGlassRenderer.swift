@@ -123,7 +123,7 @@ final class LiquidGlassRenderer {
     }
 }
 
-/// 知道自己画面的视图（截图界面、缩略图、编辑窗口）：上面的玻璃从它这里取后面的画面来弯折
+/// 知道自己画面的视图（截图界面、缩略图）：上面的玻璃从它这里取后面的画面来弯折
 @MainActor
 protocol GlassBackdrop: NSView {
     var glassColorSpace: CGColorSpace { get }

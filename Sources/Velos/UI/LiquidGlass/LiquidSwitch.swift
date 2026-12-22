@@ -99,6 +99,6 @@ enum GlassTrack {
     static let gray = NSColor(white: 0.42, alpha: 1)
 
     static func draw(_ rect: CGRect, tint: NSColor?, in context: CGContext) {
-        GlassImage.drawPill(around: rect, color: tint ?? gray, frost: tint == nil ? 0.26 : 0.86, in: context)
+        GlassImage.drawPill(around: rect, color: tint?.glassy ?? gray, frost: tint == nil ? 0.26 : 0.86, in: context)
     }
 }

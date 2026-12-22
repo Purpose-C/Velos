@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // 设置窗口的样子：和截图工具栏同一套浅色的玻璃（见 GlassStyle.swift）。
-// - 整扇窗是一块浅色玻璃，设置分组是上面半透明的圆角卡片，按钮、开关、分段选择是小块的玻璃
+// - 整扇窗是一块浅色玻璃，设置分组是上面一块块鼓起来的玻璃卡片（GlassCard），按钮、开关、分段选择是小块的玻璃
 // - 选中的是一小块透明的玻璃 + 杏色的图标和字，换位置时变成透镜滑过去，不回弹；开着的开关、主按钮是杏色
 // - 每行左边标题、右边控件，不写说明文字（看不懂就改布局）
 // 注意：只装了命令行工具时没有 SwiftUI 的宏插件，不能用 @State，界面状态一律放在 ObservableObject 里。
@@ -15,14 +15,15 @@ extension Color {
     static let accent = Color(nsColor: Palette.accent)
     /// 深一点的杏色：选中的图标和文字
     static let accentInk = Color(nsColor: Palette.accentInk)
+    /// 写在杏色玻璃上的字
+    static let amberInk = Color(nsColor: Palette.amberInk)
     /// 珊瑚红：有问题的状态
     static let hot = Color(nsColor: Palette.hot)
     /// 文字和图标
     static let ink = Color(nsColor: Palette.ink)
     static let inkSecondary = Color(nsColor: Palette.secondaryInk)
     static let hover = Color(nsColor: Palette.hover)
-    /// 卡片底色，卡片的细边和里面的分隔线
-    static let card = Color(white: 1, opacity: 0.72)
+    /// 卡片里的分隔线
     static let hairline = Color(white: 0, opacity: 0.07)
     /// 还没译好时占位的灰条
     static let track = Color(white: 0, opacity: 0.07)
@@ -36,14 +37,8 @@ extension View {
         background(CapsulePlate(color: color, isPressed: isPressed, isEnabled: isEnabled))
     }
 
-    /// 按钮的底：选中时是一小块玻璃（和工具栏里选中的一样），平时淡淡的
-    @ViewBuilder func selectable(_ selected: Bool, cornerRadius: CGFloat) -> some View {
-        if selected {
-            background(SelectedGlass(cornerRadius: cornerRadius))
-        } else {
-            glassWell(cornerRadius: cornerRadius)
-        }
-    }
+    /// 卡片：一块鼓起来的玻璃，斜边、高光和影子跟工具栏一样
+    func glassCard(cornerRadius: CGFloat) -> some View { background(CardGlass(cornerRadius: cornerRadius)) }
 
     /// 输入框、分段选择的轨道、小标签的底：淡淡的灰色玻璃。cornerRadius 是 nil 时是胶囊形
     func glassWell(cornerRadius: CGFloat? = nil) -> some View { background(WellGlass(cornerRadius: cornerRadius)) }
@@ -55,15 +50,15 @@ private struct WellGlass: NSViewRepresentable {
     func updateNSView(_ view: GlassBead, context: Context) {}
 }
 
-private struct SelectedGlass: NSViewRepresentable {
+private struct CardGlass: NSViewRepresentable {
     let cornerRadius: CGFloat
-    func makeNSView(context: Context) -> GlassBead { GlassBead(cornerRadius: cornerRadius) }
-    func updateNSView(_ view: GlassBead, context: Context) {}
+    func makeNSView(context: Context) -> GlassPlate { GlassPlate(cornerRadius: cornerRadius, blending: nil) }
+    func updateNSView(_ view: GlassPlate, context: Context) {}
 }
 
 private struct CapsulePlate: NSViewRepresentable {
     let color: NSColor, isPressed: Bool, isEnabled: Bool
-    func makeNSView(context: Context) -> GlassPlate { GlassPlate(color: color, blending: .withinWindow) }
+    func makeNSView(context: Context) -> GlassPlate { GlassPlate(color: color, blending: nil) }
     func updateNSView(_ view: GlassPlate, context: Context) {
         view.color = color
         view.isButton = isEnabled
@@ -160,8 +155,7 @@ struct SettingsSection<Content: View>: View {
                     }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.card))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.hairline, lineWidth: 0.5))
+            .glassCard(cornerRadius: 20)
         }
     }
 }
@@ -282,10 +276,10 @@ struct CapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .medium, design: .rounded))
-            .foregroundStyle(prominent ? Color.white : Color.ink)
+            .foregroundStyle(prominent ? Color.amberInk : Color.ink)
             .padding(.horizontal, 12)
             .frame(height: 24)
-            .glassButton(prominent ? Palette.accent : Palette.button, isPressed: configuration.isPressed, isEnabled: isEnabled)
+            .glassButton(prominent ? Palette.accent.glassy : Palette.glass, isPressed: configuration.isPressed, isEnabled: isEnabled)
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
     }
@@ -314,7 +308,7 @@ struct GlassPopup<Items: View>: View {
 
 // MARK: - 窗口
 
-/// 窗口背景：一整块浅色玻璃（设置窗口、翻译结果窗口共用）
+/// 窗口背景：一整块浅色玻璃（设置窗口、翻译结果窗口；编辑窗口直接用 GlassPlate.window）
 struct GlassWindowBackground: View {
     var body: some View {
         WindowPlate()
@@ -324,11 +318,7 @@ struct GlassWindowBackground: View {
 }
 
 private struct WindowPlate: NSViewRepresentable {
-    func makeNSView(context: Context) -> GlassPlate {
-        // 比工具栏白：窗口里字多。不用圆角：窗口自己会裁（全屏时窗口也没有圆角）
-        GlassPlate(color: NSColor(srgbRed: 0.965, green: 0.965, blue: 0.975, alpha: 0.82), cornerRadius: 0, blending: .behindWindow)
-    }
-
+    func makeNSView(context: Context) -> GlassPlate { .window() }
     func updateNSView(_ view: GlassPlate, context: Context) {}
 }
 

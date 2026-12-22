@@ -26,18 +26,14 @@ final class EditorZoomView: NSScrollView {
         }
     }
 
-    /// 图片下面的「桌面」：中性的深灰，不影响看图片的颜色
-    static let deskColor = NSColor(srgbRed: 0.93, green: 0.93, blue: 0.94, alpha: 1)
-
     /// - Parameter canvas: 图片画布；外面包一层四周留边距的「桌面」，缩小到比窗口还小时居中
     init(frame: CGRect, canvas: NSView, maxMagnification: CGFloat) {
         super.init(frame: frame)
         contentView = CenteringClipView()
         documentView = EditorDesk(canvas: canvas, margin: AnnotationEditorWindowController.margin)
-        drawsBackground = true
-        backgroundColor = Self.deskColor
-        contentView.drawsBackground = true
-        contentView.backgroundColor = Self.deskColor
+        drawsBackground = false   // 透出窗口的玻璃底
+        contentView.drawsBackground = false
+        automaticallyAdjustsContentInsets = false
         // 长截图一直显示滚动条（竖着长的在右边、横着长的在下面），圆角滑块；用不着的见 updateScrollers
         verticalScroller = DeskScroller()
         horizontalScroller = DeskScroller()
@@ -273,7 +269,7 @@ final class EditorCanvasView: NSView {
     }
 }
 
-/// 编辑窗口的「桌面」：图片画布放在中间，四周留一圈和窗口同色的边距（整个界面一个颜色，不画投影）。
+/// 编辑窗口的「桌面」：图片画布放在中间，四周留一圈边距，透出窗口的玻璃底。
 /// 边距里点不到画布，所以标注只能从图片里开始画。
 final class EditorDesk: NSView {
     init(canvas: NSView, margin: CGFloat) {
@@ -309,12 +305,7 @@ final class DeskScroller: NSScroller {
     override var isOpaque: Bool { false }
     override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
 
-    override func draw(_ dirtyRect: NSRect) {
-        // 轨道涂成桌面色，只留滑块
-        EditorZoomView.deskColor.setFill()
-        dirtyRect.fill()
-        drawKnob()
-    }
+    override func draw(_ dirtyRect: NSRect) { drawKnob() }
 
     override func drawKnob() {
         let knob = rect(for: .knob)
@@ -336,14 +327,4 @@ final class DeskScroller: NSScroller {
 
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
-}
-
-/// 编辑窗口的底：纯色的「桌面」，工具栏的玻璃后面就是它
-final class EditorBackdrop: NSView, GlassBackdrop {
-    var glassColorSpace: CGColorSpace { CGColorSpace(name: CGColorSpace.sRGB)! }
-
-    func drawGlassBackdrop(_ rect: CGRect, in context: CGContext) {
-        context.setFillColor(EditorZoomView.deskColor.cgColor)
-        context.fill(rect)
-    }
 }
