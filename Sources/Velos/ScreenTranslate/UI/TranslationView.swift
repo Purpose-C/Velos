@@ -378,7 +378,7 @@ struct IconButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(active ? Color.accentInk : Color.ink)
-            .glassButton(Palette.glass, isPressed: configuration.isPressed, isEnabled: isEnabled)
+            .glassButton(Palette.glass, isPressed: configuration.isPressed)
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
     }

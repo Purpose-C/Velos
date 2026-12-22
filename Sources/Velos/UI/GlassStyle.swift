@@ -52,14 +52,6 @@ extension NSAppearance {
 /// - 设置、翻译、编辑窗口里的卡片、按钮和工具栏：后面是平的，没什么可弯，只有白色、光和影
 final class GlassPlate: NSView {
     private let metal = LiquidGlassRenderer.makeLayer()
-    /// 玻璃和按下的光都在这一层里，鼓起来时一起放大
-    private let stage = CALayer()
-    private var light: CAGradientLayer?
-    /// 当按钮用：悬停、按下时有反应（见下面「按钮的反应」）
-    var isButton = false { didSet { if isButton != oldValue { updateTrackingAreas(); react() } } }
-    var isPressed = false { didSet { if isPressed != oldValue { react() } } }
-    private var isHovered = false
-    private var hoverArea: NSTrackingArea?
     /// 系统玻璃和垫在它下面的颜色，用到时才建
     private var system: (base: NSView, glass: NSView)?
     private let blending: NSVisualEffectView.BlendingMode?
@@ -77,10 +69,8 @@ final class GlassPlate: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = false
-        stage.zPosition = 1
-        stage.actions = ["bounds": NSNull(), "position": NSNull()]
-        stage.addSublayer(metal)
-        layer?.addSublayer(stage)
+        metal.zPosition = 1
+        layer?.addSublayer(metal)
         appearance = .velos
     }
 
@@ -193,75 +183,11 @@ final class GlassPlate: NSView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        stage.frame = bounds
         metal.colorspace = space
         metal.contentsScale = scale
         metal.frame = canvas
         metal.drawableSize = pixels
         renderer.draw(u, back: back, in: metal)
-        CATransaction.commit()
-    }
-
-    // MARK: 按钮的反应
-
-    // 数值来自 glass-layer.tsx 和 engine.ts 的 LIGHT：悬停鼓 4%，按下鼓 8%（每边最多 6 点），按的地方亮起来，松手慢慢暗下去。
-    // 只有玻璃变大，上面的字不动，不会发虚；不回弹
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        hoverArea = nil
-        guard isButton else { isHovered = false; return }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) { isHovered = true; react() }
-    override func mouseExited(with event: NSEvent) { isHovered = false; react() }
-
-    private func react() {
-        guard bounds.width > 1 else { return }
-        let pressed = isButton && isPressed
-        let growth: CGFloat = Motion.isReduced ? 0 : pressed ? 0.08 : isButton && isHovered ? 0.04 : 0
-        let size = min(1 + growth, 1 + 12 / bounds.width)
-        let grow = CASpringAnimation(keyPath: "transform")
-        grow.fromValue = (stage.presentation() ?? stage).transform
-        grow.mass = 1
-        grow.stiffness = 24 * 24
-        grow.damping = 2 * 24
-        grow.duration = grow.settlingDuration
-        stage.transform = CATransform3DMakeScale(size, size, 1)
-        stage.add(grow, forKey: "grow")
-
-        if pressed, let window { placeLight(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
-        guard let light else { return }
-        let glow = CABasicAnimation(keyPath: "opacity")
-        glow.fromValue = (light.presentation() ?? light).opacity
-        glow.duration = pressed ? 0.12 : 0.42
-        glow.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        light.opacity = pressed ? 1 : 0
-        light.add(glow, forKey: "glow")
-    }
-
-    private func placeLight(at point: CGPoint) {
-        if light == nil {
-            let light = CAGradientLayer()
-            light.type = .radial
-            light.colors = [NSColor(white: 1, alpha: 0.5).cgColor, NSColor(white: 1, alpha: 0).cgColor]
-            light.opacity = 0
-            light.masksToBounds = true
-            stage.addSublayer(light)
-            self.light = light
-        }
-        let inside = CGPoint(x: min(max(point.x, 0), bounds.width), y: min(max(point.y, 0), bounds.height))
-        let reach = min(max(max(bounds.width, bounds.height) * 0.9, 36), 180)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        light?.frame = bounds
-        light?.cornerRadius = min(cornerRadius ?? .greatestFiniteMagnitude, bounds.height / 2)
-        light?.startPoint = CGPoint(x: inside.x / bounds.width, y: inside.y / bounds.height)
-        light?.endPoint = CGPoint(x: (inside.x + reach) / bounds.width, y: (inside.y + reach) / bounds.height)
         CATransaction.commit()
     }
 

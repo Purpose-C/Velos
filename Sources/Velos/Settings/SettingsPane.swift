@@ -30,9 +30,9 @@ extension Color {
 // MARK: - 玻璃
 
 extension View {
-    /// 按钮的底：一块带颜色的胶囊玻璃，悬停、按下时会鼓起来、亮起来
-    func glassButton(_ color: NSColor, isPressed: Bool, isEnabled: Bool) -> some View {
-        background(CapsulePlate(color: color, isPressed: isPressed, isEnabled: isEnabled))
+    /// 按钮的底：一块带颜色的胶囊玻璃，按下时暗一点（和工具栏的「完成」一样）
+    func glassButton(_ color: NSColor, isPressed: Bool) -> some View {
+        background(CapsulePlate(color: isPressed ? color.blended(withFraction: 0.18, of: .black) ?? color : color))
     }
 
     /// 卡片：一块鼓起来的玻璃，斜边、高光和影子跟工具栏一样
@@ -55,13 +55,9 @@ private struct CardGlass: NSViewRepresentable {
 }
 
 private struct CapsulePlate: NSViewRepresentable {
-    let color: NSColor, isPressed: Bool, isEnabled: Bool
+    let color: NSColor
     func makeNSView(context: Context) -> GlassPlate { GlassPlate(color: color, blending: nil) }
-    func updateNSView(_ view: GlassPlate, context: Context) {
-        view.color = color
-        view.isButton = isEnabled
-        view.isPressed = isPressed
-    }
+    func updateNSView(_ view: GlassPlate, context: Context) { view.color = color }
 }
 
 /// 从上往下一行行、选中一行的列表：选中的那行下面垫着和工具栏一样的滑块（SlidingSelection）
@@ -277,7 +273,7 @@ struct CapsuleButtonStyle: ButtonStyle {
             .foregroundStyle(prominent ? Color.white : Color.ink)
             .padding(.horizontal, 12)
             .frame(height: 24)
-            .glassButton(prominent ? Palette.accent : Palette.glass, isPressed: configuration.isPressed, isEnabled: isEnabled)
+            .glassButton(prominent ? Palette.accent : Palette.glass, isPressed: configuration.isPressed)
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
     }

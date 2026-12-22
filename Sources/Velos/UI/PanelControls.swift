@@ -179,7 +179,6 @@ final class PillButton: PanelControl {
         plate = GlassPlate(color: color, blending: .withinWindow)
         super.init(frame: .zero)
         toolTip = help
-        plate.isButton = true
         addSubview(plate)
         label.drawing = { [weak self] in self?.drawLabel() }
         addSubview(label)
@@ -203,11 +202,17 @@ final class PillButton: PanelControl {
         label.frame = bounds
     }
 
-    /// 悬停、按下时鼓起来、亮起来（GlassPlate 管），不能点时变淡
+    /// 悬停亮一点，按下暗一点，不能点时变淡
     override func updateAppearance() {
-        plate.color = isEnabled ? color : color.withAlphaComponent(0.4)
-        plate.isButton = isEnabled
-        plate.isPressed = isPressed
+        plate.color = if !isEnabled {
+            color.withAlphaComponent(0.4)
+        } else if isPressed {
+            color.blended(withFraction: 0.18, of: .black) ?? color
+        } else if isHovered {
+            color.blended(withFraction: 0.14, of: .white) ?? color
+        } else {
+            color
+        }
         label.needsDisplay = true
     }
 

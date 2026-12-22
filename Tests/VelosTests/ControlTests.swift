@@ -160,6 +160,24 @@ import Testing
         #expect(button.accessibilityChildren()?.first as? ToolbarButton === arrow)
     }
 
+    @Test func 鼠标放上去只变亮_不会动() throws {
+        let button = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "")
+        button.frame = CGRect(x: 0, y: 0, width: 80, height: 42)
+        button.layoutSubtreeIfNeeded()
+        let plate = try #require(button.subviews.compactMap { $0 as? GlassPlate }.first)
+        func layers(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
+        func light() -> Float { let c = plate.color.glassVector; return c.x + c.y + c.z }
+        let normal = light(), frame = plate.frame
+        button.mouseEntered(with: NSEvent())
+        #expect(light() > normal)
+        button.mouseDown(with: NSEvent())
+        #expect(light() < normal)
+        let all = layers(try #require(button.layer))
+        #expect(plate.frame == frame && all.allSatisfy { CATransform3DIsIdentity($0.transform) && $0.animationKeys() == nil })
+        button.mouseUp(with: NSEvent()); button.mouseExited(with: NSEvent())
+        #expect(plate.color == Palette.accent)
+    }
+
     @Test func 边框里面一点颜色都没有() throws {
         guard LiquidGlassRenderer.shared != nil else { return }   // 没有 Metal 的机器
         for (scale, radius) in [(CGFloat(1), CGFloat(4)), (2, 4), (2, 24), (2, 0)] {
