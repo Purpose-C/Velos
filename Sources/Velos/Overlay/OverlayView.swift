@@ -9,8 +9,11 @@ final class OverlayView: NSView, GlassBackdrop {
     private weak var annotationLayer: CALayer?
     private let imageLayer = CALayer()
     private let dimLayer = CAShapeLayer()
-    private let borderLayer = CAShapeLayer()
-    private let handlesLayer = CAShapeLayer()
+    private let borderLayer = GlassImage.makeLayer()
+    /// 8 个控制点，和 RegionSelector.Handle.allCases 一一对应
+    private let handleLayers = RegionSelector.Handle.allCases.map { _ in GlassImage.makeLayer() }
+    private let accent: NSColor
+    private let scale: CGFloat
     private let sizeLabel: PillLabel
     private var sizeLabelText = ""
     /// 放在尺寸标签右边的小控件（截图界面的圆角拉条）；随尺寸标签一起摆放、显示、隐藏
@@ -23,8 +26,8 @@ final class OverlayView: NSView, GlassBackdrop {
     }
     private var trackingArea: NSTrackingArea?
 
-    /// 控制点直径（点）
-    private static let handleDiameter: CGFloat = 8
+    /// 边框多宽（点）：选区的画在外侧，窗口、整屏的画在内侧
+    private static let selectionBorder: CGFloat = 4, windowBorder: CGFloat = 5, screenBorder: CGFloat = 7
 
     /// - Parameters:
     ///   - image: 冻结的整屏底图（原生像素）；录屏时为 nil，遮罩透明，下面是实时画面
@@ -32,6 +35,8 @@ final class OverlayView: NSView, GlassBackdrop {
     init(frame: NSRect, image: CGImage?, scale: CGFloat, accent: NSColor) {
         // 截图界面虚化冻结的画面；录屏界面（没有底图）虚化后面实时的屏幕
         self.image = image
+        self.accent = accent
+        self.scale = scale
         sizeLabel = PillLabel(padding: NSSize(width: 9, height: 3), blending: image == nil ? .behindWindow : .withinWindow)
         super.init(frame: frame)
         wantsLayer = true
@@ -57,19 +62,12 @@ final class OverlayView: NSView, GlassBackdrop {
         dimLayer.fillColor = NSColor.black.withAlphaComponent(0.35).cgColor
         root.addSublayer(dimLayer)
 
-        borderLayer.frame = bounds
-        borderLayer.fillColor = nil
-        borderLayer.strokeColor = accent.cgColor
-        borderLayer.contentsScale = scale
+        borderLayer.isHidden = true
         root.addSublayer(borderLayer)
-
-        // 控制点：白色圆点 + 主题色描边
-        handlesLayer.frame = bounds
-        handlesLayer.fillColor = NSColor.white.cgColor
-        handlesLayer.strokeColor = accent.cgColor
-        handlesLayer.lineWidth = 1.5
-        handlesLayer.contentsScale = scale
-        root.addSublayer(handlesLayer)
+        for handle in handleLayers {
+            handle.isHidden = true
+            root.addSublayer(handle)
+        }
 
         sizeLabel.isHidden = true
         addSubview(sizeLabel)
@@ -120,16 +118,10 @@ final class OverlayView: NSView, GlassBackdrop {
         switch state.mode {
         case .fullscreen:
             sizeLabel.isHidden = true
-            handlesLayer.path = nil
-            if state.isActiveScreen {
-                // 整块屏幕高亮：不加蒙版，沿屏幕内侧画一圈粗边框
-                dimLayer.path = nil
-                borderLayer.lineWidth = 4
-                borderLayer.path = CGPath(rect: bounds.insetBy(dx: 2, dy: 2), transform: nil)
-            } else {
-                dimLayer.path = CGPath(rect: bounds, transform: nil)
-                borderLayer.path = nil
-            }
+            showHandles(of: nil)
+            // 整块屏幕高亮：不加蒙版，沿屏幕内侧画一圈粗边框
+            dimLayer.path = state.isActiveScreen ? nil : CGPath(rect: bounds, transform: nil)
+            showBorder(around: state.isActiveScreen ? bounds : nil, thickness: Self.screenBorder)
 
         case .region:
             let dim = CGMutablePath()
@@ -139,22 +131,19 @@ final class OverlayView: NSView, GlassBackdrop {
                 dim.addPath(CGPath(roundedRect: region, cornerWidth: radius, cornerHeight: radius, transform: nil))
                 switch state.regionStyle {
                 case .selection:
-                    // 1 点宽的边框画在选区外侧，不遮挡选中的内容；有圆角时跟着圆角
-                    borderLayer.lineWidth = 1
-                    let outline = region.insetBy(dx: -0.5, dy: -0.5)
-                    borderLayer.path = CGPath(roundedRect: outline, cornerWidth: radius > 0 ? radius + 0.5 : 0,
-                                              cornerHeight: radius > 0 ? radius + 0.5 : 0, transform: nil)
-                    handlesLayer.path = handlesPath(for: region)
+                    // 边框画在选区外侧，不遮挡选中的内容；有圆角时跟着圆角
+                    let thickness = Self.selectionBorder
+                    showBorder(around: region.insetBy(dx: -thickness, dy: -thickness), thickness: thickness, radius: radius + thickness)
+                    showHandles(of: region)
                 case .window:
-                    // 识别出的窗口：2 点宽的边框画在窗口内侧，不会被屏幕边缘裁掉
-                    borderLayer.lineWidth = 2
-                    borderLayer.path = CGPath(rect: region.insetBy(dx: 1, dy: 1), transform: nil)
-                    handlesLayer.path = nil
+                    // 识别出的窗口：边框画在窗口内侧，不会被屏幕边缘裁掉
+                    showBorder(around: region, thickness: Self.windowBorder)
+                    showHandles(of: nil)
                 }
                 showSizeLabel(for: region, pixelSize: state.regionPixelSize)
             } else {
-                borderLayer.path = nil
-                handlesLayer.path = nil
+                showBorder(around: nil, thickness: 0)
+                showHandles(of: nil)
                 sizeLabel.isHidden = true
             }
             dimLayer.path = dim
@@ -175,14 +164,20 @@ final class OverlayView: NSView, GlassBackdrop {
         accessory.setFrameOrigin(origin)
     }
 
-    private func handlesPath(for rect: CGRect) -> CGPath {
-        let path = CGMutablePath()
-        let d = Self.handleDiameter
-        for handle in RegionSelector.Handle.allCases {
-            let center = handle.point(in: rect)
-            path.addEllipse(in: CGRect(x: center.x - d / 2, y: center.y - d / 2, width: d, height: d))
+    private func showBorder(around rect: CGRect?, thickness: CGFloat, radius: CGFloat = 0) {
+        borderLayer.isHidden = rect == nil
+        guard let rect else { return }
+        GlassImage.showFrame(in: borderLayer, around: rect, thickness: thickness, radius: radius, scale: scale, color: accent)
+    }
+
+    private func showHandles(of region: CGRect?) {
+        let size = GlassImage.handleSize
+        for (layer, handle) in zip(handleLayers, RegionSelector.Handle.allCases) {
+            layer.isHidden = region == nil
+            guard let center = region.map(handle.point(in:)) else { continue }
+            GlassImage.showPill(in: layer, around: CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size),
+                                scale: scale, frost: GlassImage.handleFrost)
         }
-        return path
     }
 
     /// 尺寸标签：默认在区域左上角外侧，放不下时移到区域内侧

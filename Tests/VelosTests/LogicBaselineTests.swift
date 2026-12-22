@@ -167,5 +167,26 @@ import VelosOCRKit
         let detector = LanguageDetector(preferredLanguages: [])
         #expect(detector.detect("这是一段用来测试语言检测的中文句子。") == .simplifiedChinese)
         #expect(detector.detect("This is an English sentence used for language detection.") == .english)
+        // 代码、文件名、品牌名：算英文，不会去找西班牙语、波兰语的语言包
+        for text in ["sudo rm -rf node_modules && yarn", "Kazimierz Kowalski, Warsaw Poland", "src/components/Button.tsx index.ts utils",
+                     "po zewy token w api klucz www", "WWDC26 SwiftUI Metal AppKit"] {
+            #expect(detector.detect(text) == .english, "\(text)")
+        }
+        // 真的是别的语言，照样认得
+        for (text, language) in [("Dzień dobry, jak się masz? Dziękuję bardzo.", TranslateLanguage.polish), ("Je suis en vacances", .french),
+                                 ("Ik heb vandaag geen tijd", .dutch), ("Selamat pagi, apa kabar hari ini?", .indonesian),
+                                 ("Hola, me llamo Juan y vivo en Madrid", .spanish), ("Xin chào, bạn khỏe không?", .vietnamese), ("Guten Morgen", .german)] {
+            #expect(detector.detect(text) == language, "\(text)")
+        }
+    }
+
+    @Test func 语言包_和翻译用同一套目标语言() {
+        #expect(LanguageRules.target(for: .japanese, preferred: nil) == .simplifiedChinese)
+        #expect(LanguageRules.target(for: .simplifiedChinese, preferred: nil) == .english)
+        #expect(LanguageRules.target(for: .english, preferred: .english) == .simplifiedChinese)
+        #expect(LanguageRules.target(for: .japanese, preferred: .english) == .english)
+        #expect(LanguagePacks.title(installed: []) == "下载")
+        #expect(LanguagePacks.title(installed: [.simplifiedChinese, .english]) == "简体中文、英语")
+        #expect(LanguagePacks.title(installed: [.simplifiedChinese, .english, .japanese, .korean]) == "4 种")
     }
 }

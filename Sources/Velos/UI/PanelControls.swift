@@ -86,12 +86,10 @@ final class ToolbarButton: PanelControl {
     var drawsSelection = true { didSet { updateAppearance() } }
     private let bead = GlassBead()
     private let iconView = NSImageView()
-    /// 图标右边的小箭头：点了会展开菜单
-    private let chevron: NSImageView?
-    static let menuButtonWidth = GlassPanel.buttonWidth + 12
+    /// 只有一个小箭头、点了展开菜单的按钮多宽（放在它管的那个按钮右边）
+    static let menuArrowWidth: CGFloat = 22
 
-    init(image: NSImage?, help: String, opensMenu: Bool = false) {
-        chevron = opensMenu ? NSImageView() : nil
+    init(image: NSImage?, help: String) {
         super.init(frame: .zero)
         toolTip = help
         layer?.masksToBounds = false
@@ -99,11 +97,6 @@ final class ToolbarButton: PanelControl {
         iconView.imageScaling = .scaleNone
         iconView.image = image
         addSubview(iconView)
-        if let chevron {
-            chevron.imageScaling = .scaleNone
-            chevron.image = VelosIcons.symbol("chevron.down", size: 8, weight: .bold)
-            addSubview(chevron)
-        }
         updateAppearance()
     }
 
@@ -135,10 +128,6 @@ final class ToolbarButton: PanelControl {
         super.layout()
         bead.frame = bounds
         iconView.frame = bounds
-        if let chevron {
-            iconView.frame.size.width = bounds.width - 14
-            chevron.frame = CGRect(x: bounds.width - 21, y: 0, width: 10, height: bounds.height)
-        }
         layer?.cornerRadius = min(bounds.width, bounds.height) / 2
     }
 
@@ -151,7 +140,6 @@ final class ToolbarButton: PanelControl {
         layer?.backgroundColor = background.cgColor
         bead.isHidden = !(isSelected && drawsSelection)
         iconView.contentTintColor = !isEnabled ? Palette.disabledInk : isSelected ? Palette.accentInk : Palette.ink
-        chevron?.contentTintColor = iconView.contentTintColor
     }
 }
 
@@ -171,6 +159,7 @@ final class PillButton: PanelControl {
         plate = GlassPlate(color: color, blending: .withinWindow)
         super.init(frame: .zero)
         toolTip = help
+        plate.isButton = true
         addSubview(plate)
         label.drawing = { [weak self] in self?.drawLabel() }
         addSubview(label)
@@ -194,17 +183,11 @@ final class PillButton: PanelControl {
         label.frame = bounds
     }
 
-    /// 悬停亮一点，按下暗一点，不能点时变淡
+    /// 悬停、按下时鼓起来、亮起来（GlassPlate 管），不能点时变淡
     override func updateAppearance() {
-        plate.color = if !isEnabled {
-            color.withAlphaComponent(0.4)
-        } else if isPressed {
-            color.blended(withFraction: 0.18, of: .black) ?? color
-        } else if isHovered {
-            color.blended(withFraction: 0.14, of: .white) ?? color
-        } else {
-            color
-        }
+        plate.color = isEnabled ? color : color.withAlphaComponent(0.4)
+        plate.isButton = isEnabled
+        plate.isPressed = isPressed
         label.needsDisplay = true
     }
 

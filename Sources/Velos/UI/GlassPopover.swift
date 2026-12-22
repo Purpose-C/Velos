@@ -11,9 +11,8 @@ class GlassPopover: NSView {
 
     private let panel: GlassPanel
     private let cornerRadius: CGFloat
-    /// 铺在下面接住点击的透明层；nil 表示点外面只是关上面板，这次点击照样有用
+    /// 铺在下面接住点击的透明层
     private var catcher: DismissCatcher?
-    private var clickMonitor: Any?
     /// 从哪个按钮长出来（自己的坐标）
     private var origin = CGRect.zero
 
@@ -42,8 +41,7 @@ class GlassPopover: NSView {
     ///   - button: 从哪个按钮长出来，横向也对准它
     ///   - bar: 按钮所在的那一条，面板不盖住它
     ///   - below: 先试下面（下拉菜单），放不下再放上面；默认先试上面
-    ///   - letsClicksThrough: 点外面时，这次点击照样传给下面
-    func present(in host: NSView, from button: CGRect, avoiding bar: CGRect, below: Bool = false, letsClicksThrough: Bool = false) {
+    func present(in host: NSView, from button: CGRect, avoiding bar: CGRect, below: Bool = false) {
         let size = frame.size, room = host.bounds.insetBy(dx: 4, dy: 4)
         let above = bar.maxY + GlassPanel.gap, under = bar.minY - GlassPanel.gap - size.height
         let fitsAbove = above + size.height <= room.maxY, fitsUnder = under >= room.minY
@@ -52,17 +50,10 @@ class GlassPopover: NSView {
         setFrameOrigin(CGPoint(x: x.rounded(), y: y.rounded()))
         origin = button.offsetBy(dx: -frame.minX, dy: -frame.minY)
 
-        if letsClicksThrough {
-            clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-                MainActor.assumeIsolated { self?.closeIfOutside(event) }
-                return event
-            }
-        } else {
-            let catcher = DismissCatcher(frame: host.bounds)
-            catcher.onDismiss = { [weak self] in self?.close() }
-            host.addSubview(catcher)
-            self.catcher = catcher
-        }
+        let catcher = DismissCatcher(frame: host.bounds)
+        catcher.onDismiss = { [weak self] in self?.close() }
+        host.addSubview(catcher)
+        self.catcher = catcher
         host.addSubview(self)
         isOpen = true
         if Motion.isReduced { settle() } else { animate() }
@@ -75,38 +66,23 @@ class GlassPopover: NSView {
             return
         }
         isOpen = false
-        stopWatchingClicks()
+        removeCatcher()
         // 正在里面的输入框打字：键盘先还给窗口，不等动画播完
         if let editor = window?.firstResponder as? NSView, editor.isDescendant(of: self) { window?.makeFirstResponder(nil) }
         onClose?()
         if animated, !Motion.isReduced, window != nil { animate() } else { removeFromSuperview() }
     }
 
-    /// 这个位置（窗口坐标）归面板管：鼠标是箭头
-    func covers(_ point: CGPoint) -> Bool {
-        guard isOpen, let superview else { return false }
-        return catcher != nil || frame.contains(superview.convert(point, from: nil))
-    }
-
-    private func closeIfOutside(_ event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        // 点的是展开它的按钮：由按钮决定
-        if event.window === window, bounds.contains(point) || origin.contains(point) { return }
-        close()
-    }
-
-    private func stopWatchingClicks() {
+    private func removeCatcher() {
         catcher?.removeFromSuperview()
         catcher = nil
-        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-        clickMonitor = nil
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard window == nil else { return }
         stopAnimating()
-        stopWatchingClicks()
+        removeCatcher()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { isOpen ? super.hitTest(point) : nil }

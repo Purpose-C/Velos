@@ -13,7 +13,7 @@ final class RecordingOptionsBar: NSView {
     private let panel: GlassPanel
     private let systemAudioButton = ToolbarButton(symbol: "speaker.wave.2.fill", help: "录制系统声音")
     private let microphoneButton = ToolbarButton(symbol: "mic.fill", help: "录制麦克风")
-    private let deviceButton = ToolbarButton(symbol: "chevron.down", help: "选择麦克风")
+    private let deviceButton = ToolbarButton(image: VelosIcons.menuArrow, help: "选择麦克风")
     private let cursorButton = ToolbarButton(symbol: "cursorarrow", help: "录制鼠标指针")
     private let frameRate = SegmentedPill(titles: ["30", "60"], help: "帧率（帧 / 秒）")
     private let startButton = PillButton(title: "开始录制", symbol: "record.circle", color: Palette.hot,
@@ -34,7 +34,7 @@ final class RecordingOptionsBar: NSView {
         startButton.action = { [weak self] in self?.onStart?() }
 
         let size = GlassPanel.buttonWidth
-        panel.addGroup([(systemAudioButton, size), (microphoneButton, size), (deviceButton, 22), (cursorButton, size)])
+        panel.addGroup([(systemAudioButton, size), (microphoneButton, size), (deviceButton, ToolbarButton.menuArrowWidth), (cursorButton, size)])
         panel.addGroup([(frameRate, size * 2 + GlassPanel.spacing)])
         panel.addButton(startButton)
         setFrameSize(panel.frame.size)

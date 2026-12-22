@@ -286,7 +286,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
 
     /// 鼠标所在位置的光标：选中标注的控制点上是调整大小的箭头；正好在已有标注上（或正在拖动）时是四向移动光标
     func canvasCursor(at point: CGPoint) -> NSCursor {
-        if toolbar.popover?.covers(canvas.convert(point, to: nil)) == true { return .arrow }
+        if toolbar.popover != nil { return .arrow }
         if annotator.isOverTextEditor(point) { return .iBeam }
         if let cursor = annotator.resizeCursor(at: point) { return cursor }
         if annotator.isMovingAnnotation || annotator.grabbableAnnotation(at: point) != nil { return .snapMove }

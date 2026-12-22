@@ -24,24 +24,35 @@ extension Color {
     /// 卡片底色，卡片的细边和里面的分隔线
     static let card = Color(white: 1, opacity: 0.72)
     static let hairline = Color(white: 0, opacity: 0.07)
-    /// 按钮、关着的开关、分段选择、输入框的底色
+    /// 还没译好时占位的灰条
     static let track = Color(white: 0, opacity: 0.07)
 }
 
 // MARK: - 玻璃
 
 extension View {
-    /// 垫一块带颜色的胶囊玻璃在下面
-    func glass(_ color: NSColor) -> some View { background(CapsulePlate(color: color)) }
+    /// 按钮的底：一块带颜色的胶囊玻璃，悬停、按下时会鼓起来、亮起来
+    func glassButton(_ color: NSColor, isPressed: Bool, isEnabled: Bool) -> some View {
+        background(CapsulePlate(color: color, isPressed: isPressed, isEnabled: isEnabled))
+    }
 
-    /// 按钮的底：选中时是一小块玻璃（和工具栏里选中的一样），平时是淡淡的灰
+    /// 按钮的底：选中时是一小块玻璃（和工具栏里选中的一样），平时淡淡的
     @ViewBuilder func selectable(_ selected: Bool, cornerRadius: CGFloat) -> some View {
         if selected {
             background(SelectedGlass(cornerRadius: cornerRadius))
         } else {
-            background(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(Color.track))
+            glassWell(cornerRadius: cornerRadius)
         }
     }
+
+    /// 输入框、分段选择的轨道、小标签的底：淡淡的灰色玻璃。cornerRadius 是 nil 时是胶囊形
+    func glassWell(cornerRadius: CGFloat? = nil) -> some View { background(WellGlass(cornerRadius: cornerRadius)) }
+}
+
+private struct WellGlass: NSViewRepresentable {
+    let cornerRadius: CGFloat?
+    func makeNSView(context: Context) -> GlassBead { GlassBead(color: GlassTrack.gray, frost: GlassBead.wellFrost, cornerRadius: cornerRadius) }
+    func updateNSView(_ view: GlassBead, context: Context) {}
 }
 
 private struct SelectedGlass: NSViewRepresentable {
@@ -51,9 +62,13 @@ private struct SelectedGlass: NSViewRepresentable {
 }
 
 private struct CapsulePlate: NSViewRepresentable {
-    let color: NSColor
+    let color: NSColor, isPressed: Bool, isEnabled: Bool
     func makeNSView(context: Context) -> GlassPlate { GlassPlate(color: color, blending: .withinWindow) }
-    func updateNSView(_ view: GlassPlate, context: Context) { view.color = color }
+    func updateNSView(_ view: GlassPlate, context: Context) {
+        view.color = color
+        view.isButton = isEnabled
+        view.isPressed = isPressed
+    }
 }
 
 /// 从上往下一行行、选中一行的列表：选中的那行下面垫着和工具栏一样的滑块（SlidingSelection）
@@ -184,7 +199,7 @@ struct SettingsRow<Accessory: View>: View {
 
 // MARK: - 控件
 
-/// 开关：开着是杏色的轨道，上面一颗白色滑块，拨动时变成玻璃
+/// 开关（LiquidSwitch）
 struct GlassSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         GlassSwitch(isOn: configuration.$isOn)
@@ -236,7 +251,7 @@ struct GlassSegmented<Value: Hashable>: View {
         Segments(titles: options.map(\.title), index: options.firstIndex { $0.value == selection } ?? 0) { selection = options[$0].value }
             .frame(width: segmentWidth * CGFloat(options.count) - 4, height: 22)
             .padding(2)
-            .background(Capsule().fill(Color.track))
+            .glassWell()
             .opacity(isEnabled ? 1 : 0.45)
     }
 }
@@ -270,8 +285,7 @@ struct CapsuleButtonStyle: ButtonStyle {
             .foregroundStyle(prominent ? Color.white : Color.ink)
             .padding(.horizontal, 12)
             .frame(height: 24)
-            .glass(prominent ? Palette.accent : Palette.button)
-            .brightness(configuration.isPressed ? 0.12 : 0)
+            .glassButton(prominent ? Palette.accent : Palette.button, isPressed: configuration.isPressed, isEnabled: isEnabled)
             .opacity(isEnabled ? 1 : 0.45)
             .contentShape(Capsule())
     }

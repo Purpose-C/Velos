@@ -24,6 +24,11 @@ enum LanguageRules {
         }
     }
 
+    /// 实际译成什么：选了就用选的，没选按上面的默认；和原文相同时换成另一种
+    static func target(for source: TranslateLanguage, preferred: TranslateLanguage?) -> TranslateLanguage {
+        resolvedTarget(preferred ?? defaultTarget(for: source), source: source)
+    }
+
     /// 原文语言和目标语言相同时自动换成另一种（中文 ↔ 英文）
     static func resolvedTarget(_ target: TranslateLanguage, source: TranslateLanguage) -> TranslateLanguage {
         guard target == source else { return target }

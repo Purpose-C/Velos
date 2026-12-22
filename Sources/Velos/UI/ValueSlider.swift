@@ -1,31 +1,70 @@
 import AppKit
 
-/// 数值拉条：[名称] ——●—— 数值。拖动、点按或在上面滚动都能改；按 step 取整
+/// 数值拉条：[名称] ——●—— 数值。拖动、点按或在上面滚动都能改；按 step 取整。
+/// 样子和动作来自 RangeSlider.tsx：轨道是一条玻璃，圆钮平时是白色胶囊，按住时鼓成透明的玻璃，把轨道放大弯折
 class ValueSlider: PanelControl {
     var onChange: ((CGFloat) -> Void)?
-    var value: CGFloat = 1 { didSet { needsDisplay = true } }
-    var minimum: CGFloat = 0 { didSet { needsDisplay = true } }
-    var maximum: CGFloat = 1 { didSet { needsDisplay = true } }
+    var value: CGFloat = 1 { didSet { if value != oldValue { placeKnob(); needsDisplay = true } } }
+    var minimum: CGFloat = 0 { didSet { if minimum != oldValue { placeKnob() } } }
+    var maximum: CGFloat = 1 { didSet { if maximum != oldValue { placeKnob() } } }
     /// 取整的单位（例如 1 点、1%）
     var step: CGFloat = 1
     /// 左边的名称（可以没有）
-    var title: String? { didSet { needsDisplay = true } }
+    var title: String? { didSet { if title != oldValue { placeKnob(); needsDisplay = true } } }
     /// 右边显示的数值文字
     var format: (CGFloat) -> String = { "\(Int($0.rounded()))" }
 
+    private static let knobSize = CGSize(width: 22, height: 14)
+    private let rail = OverlayDrawing()
+    private let knob = SlidingSelection(style: .init(frost: GlassBead.knobFrost, swell: CGSize(width: 0.5, height: 0.5), isOnTop: true))
+    /// 圆钮画到了哪（0–1）：轨道的颜色填到这里
+    private var filled: CGFloat = 0
     private var moveArea: NSTrackingArea?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        layer?.masksToBounds = false
+        rail.wantsLayer = true
+        rail.drawing = { [weak self] in self?.drawRail() }
+        addSubview(rail)
+        addSubview(knob)
+        knob.contents = { [weak self] in self.map { [$0.rail] } ?? [] }
+        knob.onStep = { [weak self] center in
+            guard let self else { return }
+            self.filled = min(max((center.x - self.track.minX - Self.knobSize.width / 2) / (self.track.width - Self.knobSize.width), 0), 1)
+            self.rail.needsDisplay = true
+        }
+        placeKnob()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layout() {
+        super.layout()
+        rail.frame = bounds
+        placeKnob()
+    }
+
+    /// 圆钮放到数值对应的位置；按住时跟着鼠标滑过去，其他时候直接到位
+    private func placeKnob() {
+        guard knobRect != knob.frame || knob.alphaValue == 0 else { return }
+        knob.move(to: knobRect, animated: knob.isHeld)
+    }
+
+    /// 点在圆钮上（包括滑块视图上）都算点拉条
+    override func hitTest(_ point: NSPoint) -> NSView? { !isHidden && frame.contains(point) ? self : nil }
 
     private var titleWidth: CGFloat { title.map { ceil(attributed($0).size().width) + 8 } ?? 0 }
 
-    /// 白点的位置
+    /// 圆钮的位置。两头正好和轨道的两头齐
     private var knobRect: CGRect {
         let track = self.track
         let fraction = maximum > minimum ? (min(max(value, minimum), maximum) - minimum) / (maximum - minimum) : 0
-        let x = track.minX + fraction * track.width
-        return CGRect(x: x - 7, y: bounds.midY - 7, width: 14, height: 14)
+        return CGRect(x: track.minX + fraction * (track.width - Self.knobSize.width), y: bounds.midY - Self.knobSize.height / 2,
+                      width: Self.knobSize.width, height: Self.knobSize.height)
     }
 
-    /// 白点上（和拖着时）是一对左右小三角（暖色，和选区、标注的控制点同一种），其他地方是箭头
+    /// 圆钮上（和拖着时）是一对左右小三角（暖色，和选区、标注的控制点同一种），其他地方是箭头
     func cursor(at point: CGPoint) -> NSCursor {
         isPressed || knobRect.insetBy(dx: -4, dy: -4).contains(point) ? Self.dragCursor : .arrow
     }
@@ -50,7 +89,7 @@ class ValueSlider: PanelControl {
     }
 
     private var track: CGRect {
-        CGRect(x: 8 + titleWidth, y: bounds.midY - 2, width: max(10, bounds.width - 64 - titleWidth), height: 4)
+        CGRect(x: 8 + titleWidth, y: bounds.midY - 3, width: max(30, bounds.width - 60 - titleWidth), height: 6)
     }
 
     override func updateAppearance() { needsDisplay = true }
@@ -63,36 +102,30 @@ class ValueSlider: PanelControl {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let track = self.track
         if let title {
             let label = attributed(title)
             label.draw(at: CGPoint(x: 8, y: bounds.midY - label.size().height / 2))
         }
-        Palette.separator.setFill()
-        NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
-        let fraction = maximum > minimum ? (min(max(value, minimum), maximum) - minimum) / (maximum - minimum) : 0
-        let knobX = track.minX + fraction * track.width
-        Palette.accent.setFill()
-        NSBezierPath(roundedRect: CGRect(x: track.minX, y: track.minY, width: knobX - track.minX, height: track.height),
-                     xRadius: 2, yRadius: 2).fill()
-        // 白点不做动效：鼠标放上去只换指针（左右小三角）
-        let knob = CGRect(x: knobX - 7, y: bounds.midY - 7, width: 14, height: 14)
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
-        shadow.shadowBlurRadius = 2
-        shadow.shadowOffset = CGSize(width: 0, height: -1)
-        shadow.set()
-        NSColor.white.setFill()
-        NSBezierPath(ovalIn: knob).fill()
-        NSGraphicsContext.restoreGraphicsState()
         let label = attributed(format(value))
         let size = label.size()
         label.draw(at: CGPoint(x: bounds.maxX - 6 - size.width, y: bounds.midY - size.height / 2))
     }
 
+    private func drawRail() {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        GlassTrack.draw(track, tint: nil, in: context)
+        guard filled > 0.005 else { return }
+        var done = track
+        done.size.width = max((filled * track.width).rounded(), track.height)
+        GlassTrack.draw(done, tint: Palette.accent, in: context)
+    }
+
     override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)
+        // 按在圆钮上：从按的地方接着拖，不跳；按在轨道上：先滑到那里
+        let x = convert(event.locationInWindow, from: nil).x
+        grab = knobRect.insetBy(dx: -4, dy: 0).contains(CGPoint(x: x, y: bounds.midY)) ? x - knobRect.midX : 0
+        knob.isHeld = true
         pick(event)
         Self.dragCursor.set()
     }
@@ -104,6 +137,7 @@ class ValueSlider: PanelControl {
 
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
+        knob.isHeld = false
         cursor(at: convert(event.locationInWindow, from: nil)).set()
     }
 
@@ -130,9 +164,12 @@ class ValueSlider: PanelControl {
     /// 触控板上还没走满一步的距离
     private var scrolled: CGFloat = 0
 
+    /// 按下时鼠标离圆钮中心多远
+    private var grab: CGFloat = 0
+
     private func pick(_ event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        set(minimum + (p.x - track.minX) / track.width * (maximum - minimum))
+        let x = convert(event.locationInWindow, from: nil).x - grab
+        set(minimum + (x - track.minX - Self.knobSize.width / 2) / (track.width - Self.knobSize.width) * (maximum - minimum))
     }
 
     override func accessibilityRole() -> NSAccessibility.Role? { .slider }

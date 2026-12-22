@@ -47,7 +47,9 @@ final class ScreenTranslateController {
     /// 这里在 Velos 启动一会儿后，用一张小图把可能用到的每种配置都识别一次，让系统提前编译好。
     /// 每个系统版本只做一次（缓存按系统版本区分）；有截屏翻译在进行时暂停让路。
     func warmUpAllIfNeeded() {
-        #if !DEBUG
+        #if DEBUG
+        guard AppIdentity.selfTestDirectory == nil else { return }   // 自测时不抢识别服务
+        #endif
         let build = ProcessInfo.processInfo.operatingSystemVersionString
         let key = "ocrLanguageWarmUpBuild"   // 旧的 ocrFullWarmUpBuild 没把语言传给识别服务，等于没预热，换个名字重做一次
         guard UserDefaults.standard.string(forKey: key) != build else { return }
@@ -75,7 +77,6 @@ final class ScreenTranslateController {
             UserDefaults.standard.set(build, forKey: key)
             Log.capture.notice("截屏翻译：完整预热完成，共 \((ContinuousClock.now - started).formatted(.units(allowed: [.seconds])), privacy: .public)")
         }
-        #endif
     }
 
     /// 按设置生成识别参数：智能排版、二维码、OCR 优先语言（排在系统语言前面）

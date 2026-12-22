@@ -106,6 +106,62 @@ import Testing
         #expect(slider.value == 15)
     }
 
+    @Test func 拉条_按在圆钮上不跳_按在轨道上滑过去() throws {
+        let slider = SizeSlider(frame: CGRect(x: 0, y: 0, width: SizeSlider.width, height: 34))
+        slider.configure(title: "粗细", range: 1...40)
+        slider.value = 20
+        slider.layoutSubtreeIfNeeded()
+        let knob = try #require(slider.subviews.compactMap { $0 as? SlidingSelection }.first)
+        let start = CGPoint(x: knob.frame.midX + 6, y: 17)
+        slider.mouseDown(with: try click(.leftMouseDown, start))
+        #expect(slider.value == 20 && knob.isHeld)              // 按在圆钮偏右的地方：不动，圆钮鼓起来
+        slider.mouseDragged(with: try click(.leftMouseDragged, CGPoint(x: 400, y: 17)))
+        #expect(slider.value == 40)
+        slider.mouseUp(with: try click(.leftMouseUp, CGPoint(x: 400, y: 17)))
+        #expect(!knob.isHeld)
+        let far = knob.frame
+        try press(slider, from: CGPoint(x: 0, y: 17), to: CGPoint(x: 0, y: 17))
+        #expect(slider.value == 1 && knob.frame.minX < far.minX)
+        #expect(slider.hitTest(CGPoint(x: knob.frame.midX, y: 17)) === slider)
+    }
+
+    @Test func 开关_点一下_拖过半_拖不到半() throws {
+        let toggle = LiquidSwitch()
+        toggle.layoutSubtreeIfNeeded()
+        var changes = 0
+        toggle.action = { changes += 1; toggle.set(!toggle.isOn, animated: true) }
+        let left = CGPoint(x: 10, y: 11), right = CGPoint(x: 34, y: 11)
+        try press(toggle, from: left, to: left)
+        #expect(toggle.isOn && changes == 1)
+        try press(toggle, from: right, to: left)                          // 拖到另一头
+        #expect(!toggle.isOn && changes == 2)
+        try press(toggle, from: left, to: CGPoint(x: 15, y: 11))          // 只拖了一点：弹回去
+        #expect(!toggle.isOn && changes == 2 && toggle.debugKnob.frame.minX == 2)
+        toggle.isEnabled = false
+        try press(toggle, from: left, to: left)
+        #expect(changes == 2)
+    }
+
+    @Test func 边框里面一点颜色都没有() throws {
+        guard LiquidGlassRenderer.shared != nil else { return }   // 没有 Metal 的机器
+        for (scale, radius) in [(CGFloat(1), CGFloat(4)), (2, 4), (2, 24), (2, 0)] {
+            let size = CGSize(width: 90, height: 70), thickness: CGFloat = 4
+            let context = try #require(CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.scaleBy(x: scale, y: scale)
+            let layer = GlassImage.makeLayer()
+            GlassImage.showFrame(in: layer, around: CGRect(origin: .zero, size: size), thickness: thickness, radius: radius, scale: scale, color: Palette.accent)
+            layer.render(in: context)
+            let picture = NSBitmapImageRep(cgImage: try #require(context.makeImage()))
+            func alpha(_ x: CGFloat, _ y: CGFloat) -> CGFloat { picture.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? -1 }
+            // 边框的正中间有颜色；里面紧挨着边框的第一个像素开始就是空的
+            #expect(alpha(45, 2) > 0.5 && alpha(2, 35) > 0.5 && alpha(88, 35) > 0.5 && alpha(45, 68) > 0.5, "\(scale) \(radius)")
+            for point in [(45.0, 4.0), (4, 35), (85.5, 35), (45, 65.5), (45, 35)] {
+                #expect(alpha(point.0, point.1) == 0, "\(scale) \(radius) \(point)")
+            }
+        }
+    }
+
     @Test func 旁白读得出名字_按得动() {
         let button = ToolbarButton(symbol: "pin", help: "钉在屏幕上")
         var clicks = 0
@@ -156,15 +212,20 @@ import Testing
         host.addSubview(toolbar)
         toolbar.setFrameOrigin(CGPoint(x: 100, y: 300))
         toolbar.debugTapCover()
-        #expect(tool == .mosaic && toolbar.popover?.isOpen == true)   // 一点就能用，同时展开
+        #expect(tool == .mosaic && toolbar.popover == nil)            // 点按钮：直接选中，不展开
+        toolbar.debugTapCover()
+        #expect(tool == nil)                                          // 和别的工具一样，再点一次就不用了
+        toolbar.debugToggleCoverMenu()
+        #expect(tool == nil && toolbar.popover?.isOpen == true)       // 点小箭头：只展开
+        toolbar.debugToggleCoverMenu()
+        #expect(tool == nil && toolbar.popover == nil)
+        toolbar.debugToggleCoverMenu()
         (toolbar.popover as? GlassMenu)?.debugChoose(1)
         #expect(tool == .blur && ToolStyleMemory.cover == .blur && toolbar.popover == nil)
-        toolbar.debugTapCover()
-        #expect(tool == .blur && toolbar.popover != nil)              // 选着时再点：展开
-        toolbar.debugTapCover()
-        #expect(tool == nil && toolbar.popover == nil)                // 展开着再点：不用它了
+        tool = .pen; refresh()
         toolbar.debugTapCover()
         #expect(tool == .blur)
+        toolbar.debugToggleCoverMenu()
         toolbar.removeFromSuperview()
         #expect(toolbar.popover == nil)
     }

@@ -8,6 +8,7 @@ import NaturalLanguage
 /// 3. 检测为中文时，按简体字比例区分简体 / 繁体
 /// 4. 中英混排被判成英文时，看英文是否真的占多数；不是就检测剩下的文字
 /// 5. 很短的文本、以数字为主的文本，偏向英文或用户的优先语言
+/// 6. 代码、文件名、品牌名常被认成波兰语、西班牙语之类：没有带符号的字母、把握又不大时算英文
 public struct LanguageDetector: Sendable {
     /// 用户的优先语言（设置里的「OCR 优先语言」，默认取系统语言）
     public var preferredLanguages: [TranslateLanguage]
@@ -29,6 +30,9 @@ public struct LanguageDetector: Sendable {
         .russian: 0.8, .polish: 0.4, .czech: 0.3, .turkish: 0.08, .catalan: 0.1,
         .arabic: 0.3, .persian: 0.2, .thai: 0.3,
     ]
+
+    /// 几乎每句话都有带符号字母（ł、ž、ạ、ş、ő、ă…）的语言
+    private static let accented: Set<TranslateLanguage> = [.polish, .czech, .vietnamese, .turkish, .hungarian, .romanian]
 
     public func detect(_ text: String) -> TranslateLanguage? {
         detectWithProbabilities(text).language
@@ -95,6 +99,15 @@ public struct LanguageDetector: Sendable {
             if let other = detectWithProbabilities(String(restLetters), checkMixedScripts: false).language,
                other != .english {
                 return other
+            }
+        }
+        if detected != .english, !preferredLanguages.contains(detected), TextTraits.isLatin(text) {
+            let letters = text.filter(\.isLetter)
+            if letters.allSatisfy(\.isASCII) {
+                // 真是这种语言的句子，系统的把握几乎总在 0.95 以上
+                if confidence < 0.8 { return .english }
+                // 这些语言写上二十个字母，总会有带符号的
+                if Self.accented.contains(detected), letters.count >= 20 { return .english }
             }
         }
         // 数字为主、或很短的文本

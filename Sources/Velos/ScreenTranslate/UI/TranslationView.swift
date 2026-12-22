@@ -306,7 +306,7 @@ private struct DictionaryCard: View {
                             .foregroundStyle(Color.inkSecondary)
                             .padding(.horizontal, 7)
                             .frame(height: 18)
-                            .background(Capsule().fill(Color.track))
+                            .glassWell()
                     }
                     ForEach(part.senses.indices, id: \.self) { number in
                         let sense = part.senses[number]

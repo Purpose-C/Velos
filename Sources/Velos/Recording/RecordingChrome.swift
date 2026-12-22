@@ -206,44 +206,47 @@ private final class DragArea: NSView {
 
 // MARK: - 红框
 
-/// 录制区域的边框：录制中是红色实线，暂停时变成杏色虚线。
+/// 录制区域的边框：录制中是一圈珊瑚红的玻璃，暂停时变成杏色、断成一段段。
 /// 画在录制区域外侧，不挡住内容；鼠标可以穿透；属于 Velos 的窗口，不会被录进视频。
 @MainActor
 final class RecordingFrameWindow: ScreenPanel {
-    private let shape = CAShapeLayer()
+    private let border = GlassImage.makeLayer()
+    /// 暂停时盖在边框上，只露出一段一段
+    private let dashes = CAShapeLayer()
+    private let thickness: CGFloat
+    private let isFullScreen: Bool
 
-    var isPaused = false { didSet { updateStyle() } }
+    var isPaused = false { didSet { updateStyle(scale: backingScaleFactor) } }
 
     init(region: CGRect, screen: NSScreen, isFullScreen: Bool) {
-        // 区域录制：边框画在区域外 1~3pt；全屏录制：沿屏幕边缘画在内侧
-        let outset: CGFloat = 3
-        let frame = isFullScreen ? screen.frame : region.insetBy(dx: -outset, dy: -outset)
+        self.isFullScreen = isFullScreen
+        // 区域录制：边框画在区域外面；全屏录制：沿屏幕边缘画在内侧
+        thickness = isFullScreen ? 5 : 4
+        let frame = isFullScreen ? screen.frame : region.insetBy(dx: -thickness, dy: -thickness)
         super.init(frame: frame)
         ignoresMouseEvents = true
 
         let view = NSView(frame: CGRect(origin: .zero, size: frame.size))
         view.wantsLayer = true
-        let lineWidth: CGFloat = isFullScreen ? 3 : 2
-        shape.frame = view.bounds
-        shape.contentsScale = screen.backingScaleFactor
-        shape.fillColor = nil
-        shape.lineWidth = lineWidth
-        shape.lineJoin = .round
-        shape.path = CGPath(rect: view.bounds.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), transform: nil)
-        view.layer?.addSublayer(shape)
+        dashes.frame = view.bounds
+        dashes.fillColor = nil
+        dashes.strokeColor = .black
+        dashes.lineWidth = thickness
+        dashes.lineCap = .round
+        dashes.lineDashPattern = [8, 10]
+        dashes.path = CGPath(rect: view.bounds.insetBy(dx: thickness / 2, dy: thickness / 2), transform: nil)
+        view.layer?.addSublayer(border)
         contentView = view
-        updateStyle()
+        updateStyle(scale: screen.backingScaleFactor)
     }
 
-    private func updateStyle() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        shape.strokeColor = (isPaused ? Palette.accent : OverlayAccent.recording).cgColor
-        shape.lineDashPattern = isPaused ? [7, 5] : nil
-        CATransaction.commit()
+    private func updateStyle(scale: CGFloat) {
+        guard let bounds = contentView?.bounds else { return }
+        GlassImage.showFrame(in: border, around: bounds, thickness: thickness, radius: isFullScreen ? 0 : thickness, scale: scale, color: isPaused ? Palette.accent : OverlayAccent.recording)
+        border.mask = isPaused ? dashes : nil
     }
 
     #if DEBUG
-    var debugIsDashed: Bool { shape.lineDashPattern != nil }
+    var debugIsDashed: Bool { border.mask != nil }
     #endif
 }

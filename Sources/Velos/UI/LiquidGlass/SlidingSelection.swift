@@ -3,7 +3,8 @@ import Metal
 
 /// 标出选中项的滑块（工具栏、分段选择、开关共用，动作和数值来自 Liquid Glass UI 的 glass-lens.tsx）：
 /// 停着时是一小块透明的玻璃（GlassBead），和玻璃条两头的圆弧同心；换选中项时鼓起来滑过去，经过的图标、文字被它放大弯折，到了再落回去。
-/// 弹簧用临界阻尼：不回弹。从无到有、从有到无时淡入淡出
+/// 弹簧用临界阻尼：不回弹。原版的弹簧带一点回弹，到得早；去掉回弹后要快一些才一样跟手。
+/// 从无到有、从有到无时淡入淡出
 final class SlidingSelection: NSView {
     struct Style {
         /// 停着时有多白
@@ -17,6 +18,17 @@ final class SlidingSelection: NSView {
     private let style: Style
     /// 被玻璃放大弯折的东西：图标、文字、开关的轨道。和滑块在同一个父视图里，父视图的坐标从下往上
     var contents: () -> [NSView] = { [] }
+    /// 每走一步时，滑块中心到了哪（开关、拉条的轨道跟着变色）。设了它，被放大的画面就每一步重拍
+    var onStep: ((CGPoint) -> Void)?
+    /// 按住：鼓成透明的玻璃，松手才落回去；按住时移动是跟着鼠标走，更快
+    var isHeld = false {
+        didSet {
+            guard isHeld != oldValue, alphaValue > 0, !Motion.isReduced else { return }
+            if !isMoving { x = Spring(x: frame.midX); y = Spring(x: frame.midY) }
+            start()
+        }
+    }
+    private static let slideSpeed: CGFloat = 24, dragSpeed: CGFloat = 60, pressSpeed: CGFloat = 26
     private let bead: GlassBead
     private let lens = LensLayerView()
     private var link: CADisplayLink?
@@ -65,8 +77,12 @@ final class SlidingSelection: NSView {
         // 从现在的位置接着走：滑到一半又换了选中项时不跳
         x.x = old.x
         y.x = old.y
+        start()
+    }
+
+    private func start() {
         isMoving = true
-        takePicture()
+        if onStep == nil || lens.superview == nil { takePicture() }
         guard window != nil, link == nil else { return }
         lastTime = CACurrentMediaTime()
         link = displayLink(target: self, selector: #selector(tick))
@@ -89,6 +105,7 @@ final class SlidingSelection: NSView {
         for view in contents() { view.layer?.mask = nil }
         bead.isHidden = false
         bead.frame = bounds
+        onStep?(CGPoint(x: frame.midX, y: frame.midY))
     }
 
     @objc private func tick() {
@@ -99,14 +116,22 @@ final class SlidingSelection: NSView {
 
     private func advance(_ dt: CGFloat) {
         guard isMoving else { return }
-        x.step(to: frame.midX, omega: 14, dt: dt)
-        y.step(to: frame.midY, omega: 14, dt: dt)
+        let before = (x.x, y.x, press.x), speed = isHeld ? Self.dragSpeed : Self.slideSpeed
+        x.step(to: frame.midX, omega: speed, dt: dt)
+        y.step(to: frame.midY, omega: speed, dt: dt)
         let distance = hypot(x.x - frame.midX, y.x - frame.midY)
-        press.step(to: distance > frame.width * 0.06 ? 1 : 0, omega: 16, dt: dt)
-        if distance < 0.2, press.x < 0.01 { finish() } else { draw() }
+        press.step(to: isHeld || distance > frame.width * 0.06 ? 1 : 0, omega: Self.pressSpeed, dt: dt)
+        if !isHeld, distance < 0.2, press.x < 0.01 { return finish() }
+        // 按住不动时不用一直重画
+        guard abs(x.x - before.0) + abs(y.x - before.1) > 0.01 || abs(press.x - before.2) > 0.001 else { return }
+        if let onStep {
+            onStep(CGPoint(x: x.x, y: y.x))
+            takePicture()
+        }
+        draw()
     }
 
-    /// 经过的图标、文字拍成一张图，一趟只拍一次
+    /// 经过的图标、文字拍成一张图。它们不会变，一趟只拍一次
     private func takePicture() {
         guard let superview, let window, let renderer = LiquidGlassRenderer.shared else { return }
         let scale = window.backingScaleFactor
@@ -125,6 +150,7 @@ final class SlidingSelection: NSView {
             }
         }
         lens.frame = pictureArea
+        guard lens.superview == nil else { return }
         if style.isOnTop { superview.addSubview(lens, positioned: .below, relativeTo: self) } else { superview.addSubview(lens) }
     }
 
@@ -201,53 +227,4 @@ private final class LensLayerView: NSView {
         metal.drawableSize = CGSize(width: CGFloat(uniforms.size.x).rounded(), height: CGFloat(uniforms.size.y).rounded())
         renderer.draw(uniforms, back: back, in: metal)
     }
-}
-
-/// 开关：滑块是白色胶囊，拨动时鼓成玻璃滑过轨道，停下又变回白色（数值来自 Switch.tsx）
-final class LiquidSwitch: PanelControl {
-    static let size = CGSize(width: 44, height: 22)
-    private static let knob = CGSize(width: 26, height: 18)
-    private let track = OverlayDrawing()
-    private let knob = SlidingSelection(style: .init(frost: 0.94,
-                                                     swell: CGSize(width: 0.55, height: 0.55), isOnTop: true))
-    private(set) var isOn = false
-
-    init() {
-        super.init(frame: CGRect(origin: .zero, size: Self.size))
-        layer?.masksToBounds = false
-        track.wantsLayer = true
-        track.frame = bounds
-        track.drawing = { [weak self] in
-            guard let self else { return }
-            (self.isOn ? Palette.accent : NSColor(white: 0, alpha: 0.14)).setFill()
-            NSBezierPath(roundedRect: self.track.bounds, xRadius: Self.size.height / 2, yRadius: Self.size.height / 2).fill()
-        }
-        addSubview(track)
-        addSubview(knob)
-        knob.contents = { [weak self] in self.map { [$0.track] } ?? [] }
-        knob.move(to: slot, animated: false)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    private var slot: CGRect {
-        CGRect(x: isOn ? Self.size.width - 2 - Self.knob.width : 2, y: 2, width: Self.knob.width, height: Self.knob.height)
-    }
-
-    func set(_ on: Bool, animated: Bool) {
-        guard on != isOn else { return }
-        isOn = on
-        track.needsDisplay = true
-        knob.move(to: slot, animated: animated)
-    }
-
-    override var intrinsicContentSize: NSSize { Self.size }
-    override func hitTest(_ point: NSPoint) -> NSView? { !isHidden && frame.contains(point) ? self : nil }
-    override func updateAppearance() { alphaValue = isEnabled ? 1 : 0.4 }
-    override func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
-    override func accessibilityValue() -> Any? { isOn ? 1 : 0 }
-
-    #if DEBUG
-    var debugKnob: SlidingSelection { knob }
-    #endif
 }

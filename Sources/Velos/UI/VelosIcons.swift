@@ -16,6 +16,9 @@ enum VelosIcons {
     static let blur = template("模糊", side: 18, draw: drawBlur)
 
     /// 系统图标，工具栏上统一的大小和粗细
+    /// 点了展开菜单的小箭头
+    static var menuArrow: NSImage? { symbol("chevron.down", size: 10, weight: .bold) }
+
     static func symbol(_ name: String, size: CGFloat = 14, weight: NSFont.Weight = .medium) -> NSImage? {
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: size, weight: weight))

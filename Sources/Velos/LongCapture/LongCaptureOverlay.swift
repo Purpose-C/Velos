@@ -10,7 +10,7 @@ final class LongCaptureOverlay: ScreenPanel {
         super.init(frame: screen.frame)
         ignoresMouseEvents = true   // 鼠标、滚轮都穿过去，交给下面的 App
         let local = region.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
-        contentView = OverlayContent(frame: CGRect(origin: .zero, size: screen.frame.size), region: local)
+        contentView = OverlayContent(frame: CGRect(origin: .zero, size: screen.frame.size), region: local, scale: screen.backingScaleFactor)
     }
 
     #if DEBUG
@@ -23,11 +23,22 @@ final class LongCaptureOverlay: ScreenPanel {
 
     private final class OverlayContent: NSView {
         let region: CGRect
-        var message: String? { didSet { needsDisplay = true } }
+        var message: String? { didSet { showMessage() } }
+        private let pill = GlassPlate(cornerRadius: 14, blending: .behindWindow)
+        private let label = NSTextField(wrappingLabelWithString: "")
 
-        init(frame: CGRect, region: CGRect) {
+        init(frame: CGRect, region: CGRect, scale: CGFloat) {
             self.region = region
             super.init(frame: frame)
+            wantsLayer = true
+            // 选区边框画在外侧，不挡住内容
+            let border = GlassImage.makeLayer(), thickness: CGFloat = 4
+            GlassImage.showFrame(in: border, around: region.insetBy(dx: -thickness, dy: -thickness), thickness: thickness, radius: thickness,
+                                 scale: scale, color: OverlayAccent.screenshot)
+            layer?.addSublayer(border)
+            addSubview(pill)
+            addSubview(label)
+            showMessage()
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -35,7 +46,7 @@ final class LongCaptureOverlay: ScreenPanel {
         static func attributed(_ message: String) -> NSAttributedString {
             NSAttributedString(string: message, attributes: [
                 .font: roundedFont(ofSize: 15, weight: .semibold),
-                .foregroundColor: NSColor.white,
+                .foregroundColor: Palette.ink,
             ])
         }
 
@@ -65,21 +76,18 @@ final class LongCaptureOverlay: ScreenPanel {
             dim.windingRule = .evenOdd
             NSColor.black.withAlphaComponent(0.32).setFill()
             dim.fill()
-            // 选区边框画在外侧，不挡住内容
-            OverlayAccent.screenshot.setStroke()
-            let border = NSBezierPath(rect: region.insetBy(dx: -1, dy: -1))
-            border.lineWidth = 2
-            border.stroke()
-            guard let message, let pill = pillFrame(for: message) else { return }
-            // 提示：选区外面的深色胶囊。不能画在选区里：万一被截进画面，就会盖在正文上、不跟着滚动，
-            // 拼接会因此认不出哪几列在滚动（左右边栏被一段段重复拼上），提示条本身也会留在长图里
-            let text = Self.attributed(message)
-            let maxWidth = pill.width - 36
-            let textSize = text.boundingRect(with: CGSize(width: maxWidth, height: 200), options: [.usesLineFragmentOrigin]).size
-            NSColor(srgbRed: 0.18, green: 0.13, blue: 0.10, alpha: 0.82).setFill()
-            NSBezierPath(roundedRect: pill, xRadius: 12, yRadius: 12).fill()
-            text.draw(with: CGRect(x: pill.minX + 18, y: pill.minY + 11, width: maxWidth, height: textSize.height),
-                      options: [.usesLineFragmentOrigin])
+        }
+
+        /// 提示：选区外面的一块玻璃。不能放在选区里：万一被截进画面，就会盖在正文上、不跟着滚动，
+        /// 拼接会因此认不出哪几列在滚动（左右边栏被一段段重复拼上），提示条本身也会留在长图里
+        private func showMessage() {
+            let place = message.flatMap(pillFrame(for:))
+            pill.isHidden = place == nil
+            label.isHidden = place == nil
+            guard let message, let place else { return }
+            pill.frame = place
+            label.attributedStringValue = Self.attributed(message)
+            label.frame = place.insetBy(dx: 16, dy: 11)   // 文本框左右自带 2 点
         }
     }
 }

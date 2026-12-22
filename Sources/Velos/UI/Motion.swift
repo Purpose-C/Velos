@@ -16,10 +16,8 @@ enum Motion {
         isReduced ? .easeOut(duration: 0.2) : animation
     }
 
-    /// 选中块滑到新位置：一下子出发、慢慢停下，不回弹（工具栏、设置窗口共用）
-    static let slideDuration = 0.32
-    static let slideCurve = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
-    static var slide: Animation? { isReduced ? nil : .timingCurve(0.2, 0.9, 0.3, 1, duration: slideDuration) }
+    /// 一下子出发、慢慢停下，不回弹
+    static var slide: Animation? { isReduced ? nil : .timingCurve(0.2, 0.9, 0.3, 1, duration: 0.32) }
 
     #if DEBUG
     /// 自测：不改系统设置，假装打开（关闭）了「减弱动态效果」

@@ -114,7 +114,7 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
 
     /// 选中的标注：
     /// - 矩形、椭圆：控制点直接画在形状的框上
-    /// - 马赛克、模糊：本身没有边线，画一圈细线再加控制点
+    /// - 马赛克、模糊：本身没有边线，画一圈玻璃框再加控制点
     /// - 直线、箭头：两个端点上各一个控制点
     /// - 画笔、荧光笔、文字、序号：不画任何框（只能移动）
     private func drawSelection(of selected: Annotation, in ctx: CGContext) {
@@ -123,26 +123,22 @@ final class AnnotationController: NSObject, NSTextViewDelegate {
         let handles = visibleResizeHandles(of: selected)
         ctx.saveGState()
         defer { ctx.restoreGState() }
+        // 下面都按屏幕上的点算，图片缩小显示时框和控制点还是一样大
+        ctx.scaleBy(x: u, y: u)
+        let toScreen = CGAffineTransform(scaleX: 1 / u, y: 1 / u)
         switch selected.shape {
         case .mosaic(let rect), .blur(let rect):
-            ctx.setLineWidth(1 * u)
-            ctx.setStrokeColor(OverlayAccent.screenshot.cgColor)
-            ctx.stroke(canvasBounds.isEmpty ? rect : rect.intersection(canvasBounds))
+            let visible = (canvasBounds.isEmpty ? rect : rect.intersection(canvasBounds)).applying(toScreen)
+            GlassImage.drawFrame(around: visible.insetBy(dx: -1.5, dy: -1.5), thickness: 3, color: OverlayAccent.screenshot, in: ctx)
         default:
             break
         }
-        // 控制点：白色圆点 + 杏色描边，和截图选区的控制点一样
-        let d = 8 * u
-        ctx.setLineWidth(1.5 * u)
-        ctx.setFillColor(NSColor.white.cgColor)
-        ctx.setStrokeColor(OverlayAccent.screenshot.cgColor)
-        ctx.setShadow(offset: CGSize(width: 0, height: -0.5 * u), blur: 2 * u, color: NSColor.black.withAlphaComponent(0.3).cgColor)
+        // 控制点和截图选区的一样
+        let size = GlassImage.handleSize
         for (_, point) in handles {
-            ctx.fillEllipse(in: CGRect(x: point.x - d / 2, y: point.y - d / 2, width: d, height: d))
-        }
-        ctx.setShadow(offset: .zero, blur: 0)
-        for (_, point) in handles {
-            ctx.strokeEllipse(in: CGRect(x: point.x - d / 2, y: point.y - d / 2, width: d, height: d))
+            let center = point.applying(toScreen)
+            GlassImage.drawPill(around: CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size),
+                                frost: GlassImage.handleFrost, in: ctx)
         }
     }
 

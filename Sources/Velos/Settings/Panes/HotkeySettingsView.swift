@@ -230,15 +230,10 @@ final class HotkeyRecorderField: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 1, dy: 1)
-        let shape = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
-        Palette.hover.setFill()
-        shape.fill()
-        if isRecording {
-            shape.lineWidth = 1.5
-            Palette.accentInk.setStroke()
-            shape.stroke()
-        }
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        // 一条灰色的玻璃；录制中是杏色的
+        GlassImage.drawPill(around: bounds.insetBy(dx: 1, dy: 1), color: isRecording ? Palette.accent : GlassTrack.gray,
+                            frost: isRecording ? 0.42 : GlassBead.wellFrost, in: context)
 
         if isRecording {
             let symbols = Hotkey.modifierSymbols(liveModifiers)
@@ -252,15 +247,15 @@ final class HotkeyRecorderField: NSView {
                 text.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
                           withAttributes: attributes)
             } else {
-                drawKeycaps(symbols.map(String.init) + ["…"])
+                drawKeycaps(symbols.map(String.init) + ["…"], in: context)
             }
         } else {
-            drawKeycaps(hotkey.spacedDisplayString.split(separator: " ").map(String.init))
+            drawKeycaps(hotkey.spacedDisplayString.split(separator: " ").map(String.init), in: context)
         }
     }
 
     /// 每个键画成一个小键帽；「…」是还没按下的那个键，只写字
-    private func drawKeycaps(_ keys: [String]) {
+    private func drawKeycaps(_ keys: [String], in context: CGContext) {
         let font = roundedFont(ofSize: 12, weight: .semibold)
         let capHeight: CGFloat = 18, gap: CGFloat = 4
         let widths = keys.map { max(capHeight, ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 10) }
@@ -268,8 +263,7 @@ final class HotkeyRecorderField: NSView {
         for (key, width) in zip(keys, widths) {
             let cap = CGRect(x: x, y: (bounds.height - capHeight) / 2, width: width, height: capHeight)
             if key != "…" {
-                Palette.pressed.setFill()
-                NSBezierPath(roundedRect: cap, xRadius: 5, yRadius: 5).fill()
+                GlassImage.drawPill(around: cap, frost: 0.72, cornerRadius: 6, in: context)
             }
             let text = NSAttributedString(string: key, attributes: [
                 .font: font, .foregroundColor: key == "…" ? Palette.secondaryInk : Palette.ink,

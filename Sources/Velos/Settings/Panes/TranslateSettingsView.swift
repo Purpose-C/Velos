@@ -5,6 +5,7 @@ import SwiftUI
 struct TranslateSettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var engines = EngineSettingsModel.shared
+    @ObservedObject private var packs = LanguagePacks.shared
 
     /// 语言选项（常用的几种；空字符串 = 跟随系统 / 自动）
     private static let languages: [TranslateLanguage] = [
@@ -36,6 +37,19 @@ struct TranslateSettingsView: View {
                 SettingsRow(title: "译成") {
                     languagePicker($prefs.defaultTargetLanguage, empty: "自动")
                 }
+                SettingsRow(title: "离线语言包") {
+                    GlassPopup(title: packs.title) {
+                        if !packs.installed.isEmpty {
+                            Section("已下载") {
+                                ForEach(packs.installed, id: \.self) { Text($0.displayName) }
+                            }
+                        }
+                        Section("下载") {
+                            ForEach(packs.missing, id: \.self) { language in Button(language.displayName) { packs.download(language) } }
+                        }
+                    }
+                    .disabled(packs.downloading != nil)
+                }
                 SwitchRow(title: "自动复制译文", isOn: $prefs.translateAutoCopy)
                 SettingsRow(title: "朗读语速") {
                     GlassSegmented(options: [(0.42, "慢"), (0.5, "正常"), (0.57, "快")], selection: $prefs.speechRate,
@@ -48,6 +62,8 @@ struct TranslateSettingsView: View {
                 OnlineEngineRows(model: engines, prompt: $prefs.llmPrompt)
             }
         }
+        .translationTask(packs.configuration) { session in await packs.perform(session: session) }
+        .task { await packs.refresh() }
     }
 
     private func languagePicker(_ selection: Binding<String>, empty: String) -> some View {
@@ -192,7 +208,7 @@ private struct OnlineEngineRows: View {
                     .font(.system(size: 12))
                     .padding(.horizontal, 10)
                     .frame(width: 210, height: 24)
-                    .background(Capsule().fill(Color.track))
+                    .glassWell()
                     if saved {
                         Button("清除") { model.clear(engine, field.key) }
                             .buttonStyle(CapsuleButtonStyle())
@@ -245,7 +261,7 @@ private struct LLMPromptEditor: View {
                 .scrollIndicators(.never)
                 .frame(height: 96)
                 .padding(6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.track))
+                .glassWell(cornerRadius: 10)
         }
         .padding(12)
     }

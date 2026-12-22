@@ -72,8 +72,7 @@ final class TranslationModel: ObservableObject {
     var sourceLanguage: TranslateLanguage { sourceChoice ?? detected ?? .english }
     /// 实际使用的目标语言：窗口里选的 > 设置里的默认目标语言 > 自动规则；与原文相同时自动换成另一种
     var targetLanguage: TranslateLanguage {
-        let preferred = targetChoice ?? TranslateLanguage(rawValue: Preferences.shared.defaultTargetLanguage)
-        return LanguageRules.resolvedTarget(preferred ?? LanguageRules.defaultTarget(for: sourceLanguage), source: sourceLanguage)
+        LanguageRules.target(for: sourceLanguage, preferred: targetChoice ?? TranslateLanguage(rawValue: Preferences.shared.defaultTargetLanguage))
     }
 
     init(result: OCRResult, recognitionTime: Duration) {
@@ -322,7 +321,8 @@ final class TranslationModel: ObservableObject {
             // 窗口关闭或换了新的翻译请求
         } catch {
             guard request == self.request else { return }
-            status = .failed(Self.describe(error))
+            // 没同意下载时系统给的错误是「内部错误」，说不清原因
+            status = .failed(status == .needsDownload ? "还没有下载\(sourceLanguage.displayName)的语言包" : Self.describe(error))
             Log.capture.error("截屏翻译：Apple 翻译失败 \(String(describing: error), privacy: .public)")
         }
     }

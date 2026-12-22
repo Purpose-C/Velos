@@ -1,7 +1,7 @@
 import AppKit
 
 /// 标注工具栏（样子见 GlassStyle），一组按钮一块玻璃：
-/// 第一行：[标注工具，最后一个点开选马赛克或模糊] [撤销 重做] [长截图 钉图 保存] [取消] [✓ 完成]
+/// 第一行：[标注工具，最后是马赛克或模糊 ▾] [撤销 重做] [长截图 钉图 保存] [取消] [✓ 完成]
 /// 第二行（选了工具或选中了标注时出现）：7 种颜色 + 任意颜色 | 粗细 / 字号 / 强度 | 不透明度
 final class AnnotationToolbar: NSView {
     enum Action {
@@ -17,9 +17,12 @@ final class AnnotationToolbar: NSView {
     private let propertyBar: GlassPanel
     private var toolButtons: [AnnotationTool: ToolbarButton] = [:]
     /// 马赛克、模糊共用的按钮：图标是上次用的那种
-    private let coverButton = ToolbarButton(image: nil, help: "马赛克、模糊", opensMenu: true)
+    private let coverButton = ToolbarButton(image: nil, help: "")
+    private let coverMenuButton = ToolbarButton(image: VelosIcons.menuArrow, help: "选择马赛克或模糊")
     /// 标出选中的工具，换工具时滑过去
     private let selection = SlidingSelection()
+    /// 选中的颜色后面垫着的那一颗
+    private let colorSelection = SlidingSelection(style: .init(swell: CGSize(width: 0.2, height: 0.2)))
     private var selectionPlaced = false
     private var actionButtons: [Action: ToolbarButton] = [:]
     private let doneButton = PillButton(title: "完成", symbol: "checkmark", color: Palette.accent, help: "完成（Enter）")
@@ -90,9 +93,14 @@ final class AnnotationToolbar: NSView {
             return (button, Self.buttonSize.width)
         }
         coverButton.drawsSelection = false
-        coverButton.action = { [weak self] in self?.tapCover() }
+        coverButton.action = { [weak self] in
+            guard let self else { return }
+            self.onSelectTool?(self.coverButton.isSelected ? nil : ToolStyleMemory.cover)
+        }
         for tool in AnnotationTool.covers { toolButtons[tool] = coverButton }
-        tools.append((coverButton, ToolbarButton.menuButtonWidth))
+        tools.append((coverButton, Self.buttonSize.width))
+        coverMenuButton.action = { [weak self] in self?.toggleCoverMenu() }
+        tools.append((coverMenuButton, ToolbarButton.menuArrowWidth))
         mainBar.addGroup(tools)
         selection.contents = { [weak self] in self.map { Array(Set($0.toolButtons.values)) } ?? [] }
         addGroup([actionButton(.undo, symbol: "arrow.uturn.backward", help: "撤销（⌘Z）"),
@@ -123,6 +131,8 @@ final class AnnotationToolbar: NSView {
     }
 
     private func buildPropertyBar() {
+        propertyBar.addSubview(colorSelection)
+        colorSelection.contents = { [weak self] in self.map { $0.colorButtons + [$0.customColorButton] } ?? [] }
         for color in AnnotationPalette.colors {
             let swatch = SwatchButton(color: color)
             swatch.action = { [weak self] in self?.onChangeStyle?({ $0.color = color }) }
@@ -154,21 +164,15 @@ final class AnnotationToolbar: NSView {
         return true
     }
 
-    /// 没选着：选上次用的那种，同时展开菜单；菜单不挡路，不换的话直接去画。
-    /// 选着：展开菜单；菜单开着时再点一次就不用这个工具了
-    private func tapCover() {
-        if popover is GlassMenu {
-            closePopover()
-            onSelectTool?(nil)
-            return
-        }
-        if !coverButton.isSelected { onSelectTool?(ToolStyleMemory.cover) }
+    /// 小箭头：展开、收起菜单，选了哪个就用哪个
+    private func toggleCoverMenu() {
+        if popover is GlassMenu { closePopover(); return }
         guard let host = superview else { return }
         let items = AnnotationTool.covers.map { GlassMenu.Item(id: $0.rawValue, title: $0.title, image: $0.icon, isSelected: $0 == ToolStyleMemory.cover) }
         let menu = GlassMenu(items: items, blending: blending) { [weak self] id in self?.onSelectTool?(AnnotationTool(rawValue: id)) }
         show(menu)
-        menu.present(in: host, from: host.convert(coverButton.frame, from: mainBar), avoiding: host.convert(mainBar.frame, from: self),
-                     below: true, letsClicksThrough: true)
+        menu.present(in: host, from: host.convert(coverMenuButton.frame, from: mainBar), avoiding: host.convert(mainBar.frame, from: self),
+                     below: true)
     }
 
     private func show(_ new: GlassPopover) {
@@ -209,10 +213,12 @@ final class AnnotationToolbar: NSView {
                 selectionTool: AnnotationTool? = nil, canLongCapture: Bool = true) {
         if let tool, AnnotationTool.covers.contains(tool), tool != ToolStyleMemory.cover { ToolStyleMemory.cover = tool }
         coverButton.setImage(ToolStyleMemory.cover.icon)
+        coverButton.toolTip = ToolStyleMemory.cover.title
         let selected = tool.flatMap { toolButtons[$0] }
         for button in Set(toolButtons.values) { button.isSelected = button === selected }
         // 第一次刷新时直接放好，不播动画
-        selection.move(to: selected?.frame, animated: selectionPlaced)
+        let animated = selectionPlaced
+        selection.move(to: selected?.frame, animated: animated)
         selectionPlaced = true
         if let longCapture = actionButtons[.longCapture] {
             longCapture.isEnabled = canLongCapture
@@ -244,6 +250,8 @@ final class AnnotationToolbar: NSView {
         } else {
             if isShowingColorPicker { closePopover() }
         }
+        let color: NSView = colorButtons.first { $0.isSelected } ?? customColorButton
+        colorSelection.move(to: showColors ? color.frame.insetBy(dx: 0, dy: (color.frame.height - color.frame.width) / 2) : nil, animated: animated)
         propertySeparator.isHidden = !showColors
         if showColors {
             propertySeparator.frame = CGRect(x: x + 4, y: Self.padding + 8, width: 1.5, height: Self.buttonSize.height - 16)
@@ -281,7 +289,8 @@ final class AnnotationToolbar: NSView {
 
     #if DEBUG
     func debugToggleColorPicker() { toggleColorPicker() }
-    func debugTapCover() { tapCover() }
+    func debugTapCover() { coverButton.action?() }
+    func debugToggleCoverMenu() { toggleCoverMenu() }
     var debugOpacitySlider: OpacitySlider { opacitySlider }
     var debugSizeSlider: SizeSlider { sizeSlider }
     var debugFillButton: ToolbarButton { fillButton }
@@ -324,12 +333,6 @@ final class CustomColorButton: PanelControl {
     override func draw(_ dirtyRect: NSRect) {
         let diameter: CGFloat = isHovered && customColor == nil ? 19 : 18
         let circle = CGRect(x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2, width: diameter, height: diameter)
-        if customColor != nil {
-            Palette.accent.setStroke()
-            let ring = NSBezierPath(ovalIn: circle.insetBy(dx: -3.5, dy: -3.5))
-            ring.lineWidth = 2
-            ring.stroke()
-        }
         // 彩虹圆环：分段画 36 段圆弧
         let center = CGPoint(x: circle.midX, y: circle.midY)
         let radius = diameter / 2 - 2.25
@@ -358,7 +361,7 @@ final class CustomColorButton: PanelControl {
     }
 }
 
-/// 颜色圆点：白色描边的小圆，选中时外面多一圈杏色
+/// 颜色圆点：白色描边的小圆，选中时后面垫着一颗玻璃（SlidingSelection）
 final class SwatchButton: PanelControl {
     let color: NSColor
     var isSelected = false { didSet { needsDisplay = true } }
@@ -379,12 +382,6 @@ final class SwatchButton: PanelControl {
     override func draw(_ dirtyRect: NSRect) {
         let diameter: CGFloat = isHovered && !isSelected ? 19 : 18
         let circle = CGRect(x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2, width: diameter, height: diameter)
-        if isSelected {
-            Palette.accent.setStroke()
-            let ring = NSBezierPath(ovalIn: circle.insetBy(dx: -3.5, dy: -3.5))
-            ring.lineWidth = 2
-            ring.stroke()
-        }
         // 柔和的小投影，让圆点「浮」在玻璃上
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()

@@ -42,7 +42,7 @@ struct ClotheslineSettingsView: View {
                 .foregroundStyle(Color.ink)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Color.track))
+                .glassWell()
         }
     }
 

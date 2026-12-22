@@ -665,7 +665,7 @@ final class ScreenshotSession: OverlayEventHandler {
             return .arrow
         }
         // 展开的菜单上是箭头；调色盘开着时到处都是（点外面只是关掉它）
-        if let popover = toolbar.popover, let window = popover.window, popover.covers(window.convertPoint(fromScreen: point)) { return .arrow }
+        if toolbar.popover != nil { return .arrow }
         if let annotator, let p = canvasPoint(point), annotator.isOverTextEditor(p) { return .iBeam }
         // 选中标注的控制点上（或正在拖控制点）：调整大小的箭头
         if let annotator, let p = canvasPoint(point), let cursor = annotator.resizeCursor(at: p) { return cursor }

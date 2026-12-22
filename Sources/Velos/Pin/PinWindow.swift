@@ -79,7 +79,7 @@ final class PinView: NSView {
     private let capture: CapturedImage
     private let image: CGImage
     private let imageLayer = CALayer()
-    private let borderLayer = CAShapeLayer()
+    private let borderLayer = GlassImage.makeLayer()
     private let indicator = PillLabel(padding: NSSize(width: 10, height: 4))
     private var indicatorTimer: Timer?
 
@@ -134,9 +134,7 @@ final class PinView: NSView {
         imageLayer.magnificationFilter = .linear
         layer?.addSublayer(imageLayer)
 
-        // 边框画在图像上层：未选中时是淡淡的白边，选中时是醒目的蓝边
-        borderLayer.fillColor = nil
-        borderLayer.contentsScale = capture.scale
+        // 边框画在图像上层：未选中时是淡淡的白边，选中时是一圈杏色的玻璃
         layer?.addSublayer(borderLayer)
         updateBorder()
 
@@ -150,14 +148,16 @@ final class PinView: NSView {
     }
 
     private func updateBorder() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let width: CGFloat = isSelected ? 2 : 1
-        borderLayer.lineWidth = width
-        borderLayer.strokeColor = (isSelected ? OverlayAccent.screenshot : NSColor.white.withAlphaComponent(0.35)).cgColor
-        // 沿内侧描边，不超出窗口
-        borderLayer.path = CGPath(rect: bounds.insetBy(dx: width / 2, dy: width / 2), transform: nil)
-        CATransaction.commit()
+        // 沿内侧画，不超出窗口
+        if isSelected {
+            borderLayer.borderWidth = 0
+            GlassImage.showFrame(in: borderLayer, around: bounds, thickness: 4, scale: window?.backingScaleFactor ?? capture.scale, color: OverlayAccent.screenshot)
+        } else {
+            borderLayer.contents = nil
+            borderLayer.frame = bounds
+            borderLayer.borderWidth = 1
+            borderLayer.borderColor = NSColor(white: 1, alpha: 0.35).cgColor
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -206,7 +206,6 @@ final class PinView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         imageLayer.frame = imageFrame
-        borderLayer.frame = bounds
         CATransaction.commit()
         updateBorder()
         placeIndicator()

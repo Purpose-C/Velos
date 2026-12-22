@@ -67,6 +67,8 @@ struct LiquidGlassUniforms {
     var opacity: Float = 1
     /// 选中透镜（mode 3）的白盖在图标上面（开关）还是垫在下面（工具栏）
     var frostOnTop: Float = 0
+    /// 大于 0：只有贴着外沿的这么厚一圈是玻璃，中间是空的（选区的边框）
+    var ring: Float = 0
 }
 
 enum LiquidGlassShader {
@@ -80,7 +82,7 @@ enum LiquidGlassShader {
         float unit, radius, fieldRadius, bevel, band, mode;
         float refract_, magnify, dispersion, blurCenter, blurEdge, blurShift, blur, blurRim, frost;
         float rim, caustic, inner, topReflection, topBase, fresnel, edgeClear;
-        float shadow, shadowSoftness, shadowOffset, opacity, frostOnTop;
+        float shadow, shadowSoftness, shadowOffset, opacity, frostOnTop, ring;
     };
 
     vertex float4 glassVertex(uint i [[vertex_id]]) {
@@ -93,7 +95,10 @@ enum LiquidGlassShader {
         float2 q = abs(p) - b + r;
         return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
     }
-    static float shape(float2 p, constant Uniforms &u) { return roundRect(p, u.half_, u.radius); }
+    static float shape(float2 p, constant Uniforms &u) {
+        float d = roundRect(p, u.half_, u.radius);
+        return u.ring > 0.0 ? abs(d + u.ring * 0.5) - u.ring * 0.5 : d;
+    }
     static float field(float2 p, constant Uniforms &u) { return roundRect(p, u.half_, u.fieldRadius); }
     static float dim(float k) { return pow(clamp(k, 0.0, 1.0), 1.0 / 2.2); }
     static float3 dim(float3 k) { return pow(clamp(k, 0.0, 1.0), float3(1.0 / 2.2)); }
@@ -221,7 +226,12 @@ enum LiquidGlassShader {
         float fall = exp(-(local.y / reach) * (local.y / reach));
         float studio = right * right * fall * 0.9 + down * down * 0.2 + left * left * 0.55;
         float bounce = mix(1.0, 0.6, left * 0.85);
-        glass += bounce * (rimLine * studio * u.rim + fres * right * u.fresnel * step(0.001, u.rim));
+        if (u.ring > 0.0) {
+            // 边框的四条边要一样：光从左上方来，迎着光的一侧亮，背着光的一侧淡
+            glass += rimLine * (0.3 + 0.4 * clamp(dot(dir, float2(-0.6, -0.8)), 0.0, 1.0)) * u.rim;
+        } else {
+            glass += bounce * (rimLine * studio * u.rim + fres * right * u.fresnel * step(0.001, u.rim));
+        }
 
         // Caustic: warm light gathering inside the bottom edge.
         glass += float3(1.0, 0.92, 0.86) * smoothstep(0.72, 0.98, depth) * down * u.caustic;
