@@ -30,7 +30,7 @@ public enum OCRError: LocalizedError {
 /// 截屏翻译的文字识别：基于 Apple Vision，完全离线。
 ///
 /// 流程：
-/// 1. Vision 逐行识别（同时可选识别二维码）
+/// 1. Vision 逐行识别（同时可选识别二维码）；画面很大时分块识别（见 TiledPage）
 /// 2. 判断是否值得做智能排版：文字够长、或语言很明确时才做；否则逐行原样输出
 /// 3. 智能排版：分带、分栏、排阅读顺序，再逐行判断换行 / 分段 / 接续（见 LayoutComposer、LineJoiner）
 /// 4. 文字很短、语言又不明确时，可用多个候选语言分别识别，挑最可信的结果
@@ -74,7 +74,7 @@ public struct TextRecognizer: Sendable {
 
         let lines: [OCRLine]
         do {
-            lines = try await recognizeLines(in: image, language: options.language)
+            lines = try await recognizeLines(in: image, pointSize: pointSize, language: options.language)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -104,7 +104,8 @@ public struct TextRecognizer: Sendable {
 
         // 文字短、语言不明确：多个候选语言分别识别，挑最可信的
         if !confident, options.selectsBestCandidate, options.language == nil, !detection.probabilities.isEmpty {
-            if let best = try await bestCandidate(image, pointSize: pointSize, candidates: detection.probabilities,
+            let area = Self.textArea(of: lines, in: image, pointSize: pointSize)
+            if let best = try await bestCandidate(area.image, pointSize: area.pointSize, candidates: detection.probabilities,
                                                   roughText: roughText) {
                 result = best
             }
@@ -227,12 +228,105 @@ public struct TextRecognizer: Sendable {
     }
 
     /// 识别所有行；自动语言下一个字都没识别到时用日语再试一次（某些日文标题只有指定日语才认得出）
-    private func recognizeLines(in image: CGImage, language: TranslateLanguage?) async throws -> [OCRLine] {
-        let lines = try await recognizeOnce(in: image, language: language)
+    private func recognizeLines(in image: CGImage, pointSize: CGSize, language: TranslateLanguage?) async throws -> [OCRLine] {
+        let lines = try await recognizePage(image, pointSize: pointSize, language: language)
         if lines.isEmpty, language == nil {
-            return try await recognizeOnce(in: image, language: .japanese)
+            return try await recognizePage(image, pointSize: pointSize, language: .japanese)
         }
         return lines
+    }
+
+    /// 整张识别；画面太大时分块识别再拼起来
+    private func recognizePage(_ image: CGImage, pointSize: CGSize, language: TranslateLanguage?) async throws -> [OCRLine] {
+        let rows = TiledPage.rects(for: pointSize)
+        guard !rows.isEmpty else { return try await recognizeUpright(in: image, language: language, margins: [0] + TiledPage.margins) }
+        // 几块同时认，比一块块认快一倍多；最多四块，不把电脑占满
+        let rects = rows.flatMap { $0 }
+        var tiles = rects.map { TiledPage.Tile(rect: $0, lines: []) }
+        try await withThrowingTaskGroup(of: (Int, [OCRLine]).self) { group in
+            func add(_ index: Int) {
+                let rect = rects[index]
+                guard let part = Self.crop(image, to: rect, pointSize: pointSize) else { return }
+                group.addTask {
+                    try Task.checkCancellation()
+                    return (index, try await recognizeUpright(in: part, language: language, margins: TiledPage.margins).map { $0.moved(to: CGRect(
+                        x: rect.minX + $0.box.minX * rect.width, y: rect.minY + $0.box.minY * rect.height,
+                        width: $0.box.width * rect.width, height: $0.box.height * rect.height)) })
+                }
+            }
+            for index in rects.indices.prefix(4) { add(index) }
+            var next = 4
+            while let (index, lines) = try await group.next() {
+                tiles[index].lines = lines
+                if next < rects.count { add(next); next += 1 }
+            }
+        }
+        let columns = rows[0].count
+        let grid = rows.indices.map { Array(tiles[$0 * columns..<($0 + 1) * columns]) }
+        return TiledPage.merge(grid).map { $0.moved(to: CGRect(
+            x: $0.box.minX / pointSize.width, y: $0.box.minY / pointSize.height,
+            width: $0.box.width / pointSize.width, height: $0.box.height / pointSize.height)) }
+    }
+
+    /// Vision 偶尔会把正着的几行字倒过来认（字多时常见，和识别参数无关），那几行是乱码，旁边的行也会漏掉。
+    /// 四周补一点白边再认一次，结果往往就对了：把几次认对的合起来。整张图真是倒着的（一行正的都没有）就照旧
+    /// - Parameter margins: 依次用多宽的白边（占长边的比例），没有倒着的行就不再往下试
+    private func recognizeUpright(in image: CGImage, language: TranslateLanguage?, margins: [CGFloat]) async throws -> [OCRLine] {
+        var kept: [OCRLine] = [], upsideDown: [OCRLine] = []
+        for margin in margins {
+            try Task.checkCancellation()
+            let edge = (CGFloat(max(image.width, image.height)) * margin).rounded()
+            guard let padded = edge == 0 ? image : Self.padded(image, by: Int(edge)) else { continue }
+            let lines = try await recognizeOnce(in: padded, language: language)
+            let upright = lines.filter { !$0.isUpsideDown }.map { Self.removingMargin(edge, from: $0, in: image) }
+            // 认对得多的为主，缺的行用另一次补
+            let (more, fewer) = upright.count > kept.count ? (upright, kept) : (kept, upright)
+            kept = more
+            for line in fewer where !TiledPage.isCovered(line.box, by: more) { TiledPage.insert(line, into: &kept) }
+            if upright.count == lines.count { break }
+            if upsideDown.isEmpty { upsideDown = lines.map { Self.removingMargin(edge, from: $0, in: image) } }
+        }
+        return kept.isEmpty ? upsideDown : kept
+    }
+
+    /// 补了白边以后认出的位置，换算回原图
+    private static func removingMargin(_ edge: CGFloat, from line: OCRLine, in image: CGImage) -> OCRLine {
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        return line.moved(to: CGRect(x: (line.box.minX * (width + edge * 2) - edge) / width,
+                                     y: (line.box.minY * (height + edge * 2) - edge) / height,
+                                     width: line.box.width * (width + edge * 2) / width,
+                                     height: line.box.height * (height + edge * 2) / height))
+    }
+
+    /// 四周补一圈边，颜色取图片左上角的
+    private static func padded(_ image: CGImage, by margin: Int) -> CGImage? {
+        guard let context = CGContext(data: nil, width: image.width + margin * 2, height: image.height + margin * 2, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        if let corner = image.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)) {
+            context.interpolationQuality = .none
+            context.draw(corner, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        }
+        context.draw(image, in: CGRect(x: margin, y: margin, width: image.width, height: image.height))
+        return context.makeImage()
+    }
+
+    /// 裁出一块（rect 用「点」，原点在左下角）
+    private static func crop(_ image: CGImage, to rect: CGRect, pointSize: CGSize) -> CGImage? {
+        let x = CGFloat(image.width) / pointSize.width, y = CGFloat(image.height) / pointSize.height
+        return image.cropping(to: CGRect(x: rect.minX * x, y: (pointSize.height - rect.maxY) * y,
+                                         width: rect.width * x, height: rect.height * y).integral)
+    }
+
+    /// 大画面上只有几行字、要用好几种语言再认一遍时：裁到有字的那一块，不用整屏认好几遍
+    private static func textArea(of lines: [OCRLine], in image: CGImage, pointSize: CGSize) -> (image: CGImage, pointSize: CGSize) {
+        guard !TiledPage.rects(for: pointSize).isEmpty else { return (image, pointSize) }
+        let text = lines.map(\.box).reduce(CGRect.null) { $0.union($1) }
+        guard !text.isNull else { return (image, pointSize) }
+        let area = CGRect(x: text.minX * pointSize.width, y: text.minY * pointSize.height,
+                          width: text.width * pointSize.width, height: text.height * pointSize.height)
+            .insetBy(dx: -40, dy: -40).integral.intersection(CGRect(origin: .zero, size: pointSize))
+        return crop(image, to: area, pointSize: pointSize).map { ($0, area.size) } ?? (image, pointSize)
     }
 
     private func recognizeOnce(in image: CGImage, language: TranslateLanguage?) async throws -> [OCRLine] {

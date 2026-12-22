@@ -6,6 +6,11 @@ public struct OCRLine: Sendable, Equatable {
     public let text: String
     public let box: CGRect
     public let confidence: Float
+
+    /// 倒着认出来的：上边在下边的下面，高度是负的
+    var isUpsideDown: Bool { box.size.height < 0 }
+
+    func moved(to box: CGRect) -> OCRLine { OCRLine(id: id, text: text, box: box, confidence: confidence) }
 }
 
 /// 排版判断的「把握程度」：数值越大，判断越保守
