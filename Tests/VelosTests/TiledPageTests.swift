@@ -83,9 +83,26 @@ struct TiledPageTests {
         ("Save the current document", CGPoint(x: 40, y: 30)), ("Nothing leaves your computer", CGPoint(x: 2300, y: 30)),
     ]
 
+    /// 查的是一行不漏、不多，长句不断。个别字母认错不算：那是系统的识别模型，每版 macOS 不一样
+    /// （macOS 26 会把 of 认成 or），最多容许十分之一
     @Test func 大屏幕上的小字认得全() async throws {
         let result = try await TextRecognizer().recognize(try screen(texts), pointSize: CGSize(width: 2560, height: 1440))
-        #expect(Set(result.lines.map(\.text)) == Set(texts.map(\.0)))
+        #expect(result.lines.count == texts.count)
+        for (text, _) in texts {
+            #expect(result.lines.contains { isSameSentence($0.text, text) }, "没认全：\(text)")
+        }
+    }
+
+    private func isSameSentence(_ a: String, _ b: String) -> Bool {
+        let changes = Array(a).difference(from: Array(b))
+        return max(changes.insertions.count, changes.removals.count) <= b.count / 10
+    }
+
+    @Test func 判断是不是同一句_少半截的不算() {
+        let sentence = "Every sentence crosses the border between two parts of the screen"
+        #expect(isSameSentence("every sentence crosses the border between two parts or the screen", sentence))
+        #expect(!isSameSentence("Every sentence crosses the border between two parts", sentence))
+        #expect(!isSameSentence("Every sentence crosses the border the border between two parts of the screen", sentence))
     }
 
     @Test func 整张图是倒着的_照样认得() async throws {
