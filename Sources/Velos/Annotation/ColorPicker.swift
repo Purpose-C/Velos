@@ -227,7 +227,7 @@ final class ColorPickerView: NSView, NSTextFieldDelegate {
     #endif
 }
 
-/// 颜色代码输入框：Velos 没有「编辑」菜单，⌘V / ⌘C / ⌘X / ⌘A / ⌘Z 需要自己转给输入框
+/// 颜色代码输入框：截图界面里 ⌘C / ⌘Z 这些会先被截图界面当成自己的快捷键，要抢在前面转给输入框
 private final class HexField: NSTextField {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,

@@ -5,28 +5,18 @@ import AppKit
 /// 拼接结果的实时预览：一张已经缩小好的小图（采集那边每秒最多画 30 次），宽度撑满，
 /// 显示当前滚到的位置往上的那一段——往下滚时是最新拼上的，往回滚时跟着回去
 @MainActor
-final class LongCapturePreview: NSPanel {
+final class LongCapturePreview: ScreenPanel {
     private let panel = FrostedPanel(cornerRadius: 12, blending: .behindWindow, shadowRadius: 8)
     private let canvas = PreviewCanvas()
 
     init() {
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = .statusBar
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
+        super.init()
         ignoresMouseEvents = true
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        animationBehavior = .none
         let root = NSView()
         contentView = root
         root.addSubview(panel)
         panel.addSubview(canvas)
     }
-
-    override var canBecomeKey: Bool { false }
 
     override func setFrame(_ frameRect: NSRect, display flag: Bool) {
         super.setFrame(frameRect, display: flag)

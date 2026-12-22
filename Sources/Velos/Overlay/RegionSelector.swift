@@ -29,6 +29,22 @@ final class RegionSelector {
             }
         }
 
+        /// 把这个控制点拖到 p 之后的矩形：越过对边时自动翻转
+        func dragged(_ rect: CGRect, to p: CGPoint) -> CGRect {
+            var minX = rect.minX, maxX = rect.maxX, minY = rect.minY, maxY = rect.maxY
+            switch self {
+            case .topLeft: minX = p.x; maxY = p.y
+            case .top: maxY = p.y
+            case .topRight: maxX = p.x; maxY = p.y
+            case .right: maxX = p.x
+            case .bottomRight: maxX = p.x; minY = p.y
+            case .bottom: minY = p.y
+            case .bottomLeft: minX = p.x; minY = p.y
+            case .left: minX = p.x
+            }
+            return CGRect(x: min(minX, maxX), y: min(minY, maxY), width: abs(maxX - minX), height: abs(maxY - minY))
+        }
+
         var cursor: NSCursor {
             let octant = switch self {
             case .right: 0
@@ -106,6 +122,29 @@ final class RegionSelector {
         return nil
     }
 
+    /// 会截（录）的是哪一块：区域模式看 target，全屏模式是鼠标所在的屏幕
+    func target(in mode: CaptureMode, activeDisplayID: CGDirectDisplayID) -> (rect: CGRect, displayID: CGDirectDisplayID)? {
+        mode == .region ? target : screens[activeDisplayID].map { ($0.frame, activeDisplayID) }
+    }
+
+    /// 某块屏幕的遮罩上该高亮什么：区域模式是选区，还没有选区时是鼠标下的窗口
+    func overlayState(for id: CGDirectDisplayID, mode: CaptureMode, isActive: Bool) -> OverlayState {
+        var state = OverlayState(mode: mode, isActiveScreen: isActive)
+        guard mode == .region, let screen = screens[id] else { return state }
+        let region: CGRect
+        if let selection, selectionDisplayID == id {
+            region = selection
+        } else if selection == nil, let hoveredWindow, hoveredDisplayID == id {
+            region = hoveredWindow
+            state.regionStyle = .window
+        } else {
+            return state
+        }
+        state.region = region.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
+        state.regionPixelSize = CGSize(width: region.width * screen.scale, height: region.height * screen.scale)
+        return state
+    }
+
     /// 按 Enter 时截的正好是一整个 App 窗口（悬停高亮的，或单击选中后没有动过的）：可以带上窗口的圆角和阴影
     var targetWindow: DetectedWindow? {
         guard case .idle = interaction else { return nil }
@@ -145,7 +184,7 @@ final class RegionSelector {
     }
 
     func mouseDown(at point: CGPoint) {
-        isSpaceDown = false   // 真的还按着时，按键重复马上会再送来；松开的消息没收到时不会一直卡在挪位置
+        isSpaceDown = false   // 只有拖到一半按下空格才算；上次松开的消息没收到，也不会一直卡在挪位置
         if let selection, let id = selectionDisplayID, screens[id] != nil {
             if let handle = handle(at: point, in: selection) {
                 interaction = .resizing(handle: handle, original: selection)
@@ -194,8 +233,8 @@ final class RegionSelector {
 
         case .resizing(let handle, let original):
             guard let screen = selectionScreen else { return }
-            selection = resized(original, handle: handle, to: point.clamped(to: screen.frame))
-                .alignedToPixels(scale: screen.scale)
+            // 总是从拖动开始时的矩形算
+            selection = handle.dragged(original, to: point.clamped(to: screen.frame)).alignedToPixels(scale: screen.scale)
         }
     }
 
@@ -306,22 +345,6 @@ final class RegionSelector {
         if withinY && abs(point.x - rect.minX) <= t { return .left }
         if withinY && abs(point.x - rect.maxX) <= t { return .right }
         return nil
-    }
-
-    /// 拖动控制点后的新矩形：总是从拖拽开始时的矩形计算，越过对边时自动翻转
-    private func resized(_ rect: CGRect, handle: Handle, to p: CGPoint) -> CGRect {
-        var minX = rect.minX, maxX = rect.maxX, minY = rect.minY, maxY = rect.maxY
-        switch handle {
-        case .topLeft: minX = p.x; maxY = p.y
-        case .top: maxY = p.y
-        case .topRight: maxX = p.x; maxY = p.y
-        case .right: maxX = p.x
-        case .bottomRight: maxX = p.x; minY = p.y
-        case .bottom: minY = p.y
-        case .bottomLeft: minX = p.x; minY = p.y
-        case .left: minX = p.x
-        }
-        return CGRect(x: min(minX, maxX), y: min(minY, maxY), width: abs(maxX - minX), height: abs(maxY - minY))
     }
 
     /// 平移并限制在屏幕内，结果对齐像素

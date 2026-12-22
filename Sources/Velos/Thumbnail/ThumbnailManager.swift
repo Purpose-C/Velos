@@ -230,16 +230,9 @@ final class ThumbnailManager {
     }
 
     private static func makePanel(size: CGSize, view: ThumbnailView) -> NSPanel {
-        let panel = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
+        let panel = ScreenPanel(frame: CGRect(origin: .zero, size: size))
+        panel.collectionBehavior.remove(.stationary)   // 打开调度中心时先收起来，不挡窗口
         panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.animationBehavior = .none
         panel.contentView = view
         return panel
     }

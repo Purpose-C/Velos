@@ -16,7 +16,7 @@ import SwiftUI
 /// 用一块和屏幕一样大的透明窗口当画布（不接收鼠标），每一帧按进度画（SwiftUI 的 TimelineView，跟着屏幕刷新）。
 @MainActor
 final class ClotheslineFlight {
-    private let window: NSPanel
+    private let window: ScreenPanel
     private let screen: NSScreen
     private let state: FlightState
 
@@ -44,14 +44,8 @@ final class ClotheslineFlight {
         let wholeScreen = start.width >= screen.frame.width - 2 && start.height >= screen.frame.height - 2
         state = FlightState(image: NSImage(cgImage: image, size: start.size), from: Self.local(start, in: screen),
                             flashes: wholeScreen, floats: CardFrame.floats(image))
-        window = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.level = NSWindow.Level(NSWindow.Level.floating.rawValue + 1)
+        window = ScreenPanel(frame: screen.frame, level: NSWindow.Level(NSWindow.Level.floating.rawValue + 1))   // 在绳子上面
         window.ignoresMouseEvents = true
-        window.isReleasedWhenClosed = false
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         let host = NSHostingView(rootView: FlightView(state: state))
         host.frame = CGRect(origin: .zero, size: screen.frame.size)
         window.contentView = host

@@ -9,15 +9,8 @@ final class AnnotationToolbar: NSView {
     }
 
     var onSelectTool: ((AnnotationTool?) -> Void)?
-    var onSelectColor: ((NSColor) -> Void)?
-    /// 拖大小拉条（点，含义按工具不同）
-    var onSelectSize: ((CGFloat) -> Void)?
-    /// 点「实心 / 文字背景」开关
-    var onToggleFill: (() -> Void)?
-    /// 拖不透明度滑块（0.1 ~ 1）
-    var onSelectOpacity: ((CGFloat) -> Void)?
-    /// 调色盘里选了颜色；opacity 不为 nil 表示颜色代码里带了不透明度（#RRGGBBAA、rgba）
-    var onPickColor: ((NSColor, CGFloat?) -> Void)?
+    /// 属性栏里改了颜色、大小（点，含义按工具不同）、实心 / 文字背景、不透明度（0.1 ~ 1）
+    var onChangeStyle: (((inout AnnotationStyle) -> Void) -> Void)?
     var onAction: ((Action) -> Void)?
 
     private let mainBar: FrostedPanel
@@ -143,19 +136,19 @@ final class AnnotationToolbar: NSView {
     private func buildPropertyBar() {
         for color in AnnotationPalette.colors {
             let swatch = SwatchButton(color: color)
-            swatch.action = { [weak self] in self?.onSelectColor?(color) }
+            swatch.action = { [weak self] in self?.onChangeStyle?({ $0.color = color }) }
             propertyBar.addSubview(swatch)
             colorButtons.append(swatch)
         }
         customColorButton.action = { [weak self] in self?.toggleColorPicker() }
         propertyBar.addSubview(customColorButton)
         propertyBar.addSubview(propertySeparator)
-        sizeSlider.onChange = { [weak self] value in self?.onSelectSize?(value) }
+        sizeSlider.onChange = { [weak self] value in self?.onChangeStyle?({ $0.size = value }) }
         propertyBar.addSubview(sizeSlider)
-        fillButton.action = { [weak self] in self?.onToggleFill?() }
+        fillButton.action = { [weak self] in self?.onChangeStyle?({ $0.filled.toggle() }) }
         propertyBar.addSubview(fillButton)
         propertyBar.addSubview(opacitySeparator)
-        opacitySlider.onChange = { [weak self] value in self?.onSelectOpacity?(value) }
+        opacitySlider.onChange = { [weak self] value in self?.onChangeStyle?({ $0.opacity = value }) }
         propertyBar.addSubview(opacitySlider)
     }
 
@@ -178,7 +171,12 @@ final class AnnotationToolbar: NSView {
         let button = host.convert(customColorButton.frame, from: propertyBar)
         let anchor = CGRect(x: button.minX, y: frame.minY, width: button.width, height: frame.height)
         let picker = ColorPickerView.show(in: host, anchor: anchor, color: currentColor, blending: blending)
-        picker.onChange = { [weak self] color, opacity in self?.onPickColor?(color, opacity) }
+        picker.onChange = { [weak self] color, opacity in
+            self?.onChangeStyle?({
+                $0.color = color
+                if let opacity { $0.opacity = min(max(opacity, 0.1), 1) }   // 颜色代码里带了不透明度（#RRGGBBAA、rgba）
+            })
+        }
         picker.onClose = { [weak self, weak picker] in
             picker?.window?.makeFirstResponder(nil)
             if self?.colorPicker === picker { self?.colorPicker = nil }

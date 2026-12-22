@@ -10,7 +10,7 @@ import AppKit
 /// 只在录制期间存在；没有点击时不做任何事，不占 CPU。
 @MainActor
 final class ClickHighlighter {
-    private let window: NSPanel
+    private let window: ScreenPanel
     private let screenFrame: CGRect
     private var monitor: Any?
     /// 正按着的按钮对应的圆圈（拖动时跟着鼠标走）
@@ -23,16 +23,8 @@ final class ClickHighlighter {
 
     init(screen: NSScreen) {
         screenFrame = screen.frame
-        window = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window = ScreenPanel(frame: screen.frame, level: .screenSaver)
         window.ignoresMouseEvents = true
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.hidesOnDeactivate = false
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
         let view = NSView(frame: CGRect(origin: .zero, size: screen.frame.size))
         view.wantsLayer = true
         window.contentView = view

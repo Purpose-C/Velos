@@ -100,16 +100,7 @@ final class ScreenshotSession: OverlayEventHandler {
         self.hotkeyAction = purpose.hotkeyAction
         self.purpose = purpose
         toolbar.onSelectTool = { [weak self] tool in self?.selectTool(tool) }
-        toolbar.onSelectColor = { [weak self] color in self?.updateStyle { $0.color = color } }
-        toolbar.onSelectSize = { [weak self] size in self?.updateStyle { $0.size = size } }
-        toolbar.onSelectOpacity = { [weak self] opacity in self?.updateStyle { $0.opacity = opacity } }
-        toolbar.onToggleFill = { [weak self] in self?.updateStyle { $0.filled.toggle() } }
-        toolbar.onPickColor = { [weak self] color, opacity in
-            self?.updateStyle {
-                $0.color = color
-                if let opacity { $0.opacity = min(max(opacity, 0.1), 1) }
-            }
-        }
+        toolbar.onChangeStyle = { [weak self] change in self?.updateStyle(change) }
         toolbar.onAction = { [weak self] action in self?.perform(action) }
     }
 
@@ -373,22 +364,10 @@ final class ScreenshotSession: OverlayEventHandler {
         return Preferences.shared.windowShadow
     }
 
-
-    /// 长截图：关掉截图界面（焦点还给原来的 App），交给长截图会话。要在画标注之前开始
-    /// 长截图：区域模式截选区；全屏模式把鼠标所在的整块屏幕当作选区（菜单栏、程序坞会被认作固定的顶栏、底栏，只出现一次）
+    /// 长截图：关掉截图界面（焦点还给原来的 App），交给长截图会话。要在画标注之前开始。
+    /// 全屏模式把鼠标所在的整块屏幕当作选区（菜单栏、程序坞会被认作固定的顶栏、底栏，只出现一次）
     private func beginLongCapture() {
-        guard annotator?.document.isEmpty != false else { return }
-        let target: (rect: CGRect, displayID: CGDirectDisplayID)
-        switch mode {
-        case .region:
-            guard let regionTarget = selector.target else { return }
-            target = regionTarget
-        case .fullscreen:
-            guard let frozen = displays[activeDisplayID] else { return }
-            target = (frozen.screen.frame, activeDisplayID)
-        }
-        guard let frozen = displays[target.displayID] else { return }
-        let screen = frozen.screen
+        guard annotator?.document.isEmpty != false, let target, let screen = displays[target.displayID]?.screen else { return }
         finish()
         onLongCapture?(target.rect, screen)
     }
@@ -401,20 +380,14 @@ final class ScreenshotSession: OverlayEventHandler {
         ScreenshotHistory.shared.record(result.image, scale: result.scale)
     }
 
+    private var target: (rect: CGRect, displayID: CGDirectDisplayID)? {
+        selector.target(in: mode, activeDisplayID: activeDisplayID)
+    }
+
     /// 截图结果：区域模式截选区（没有选区截高亮窗口），全屏模式截鼠标所在的屏幕；有标注时合成进去
     private func makeResult() -> FrozenDisplay.Crop? {
         annotator?.endTextEditing()   // 还在输入的文字也算进去
-        let target: (rect: CGRect, displayID: CGDirectDisplayID)
-        switch mode {
-        case .region:
-            // 两者都没有时按 Enter 不做任何操作
-            guard let regionTarget = selector.target else { return nil }
-            target = regionTarget
-        case .fullscreen:
-            guard let frozen = displays[activeDisplayID] else { return nil }
-            target = (frozen.screen.frame, activeDisplayID)
-        }
-        guard let frozen = displays[target.displayID] else { return nil }
+        guard let target, let frozen = displays[target.displayID] else { return nil }   // 什么都没选时按 Enter 不做任何操作
 
         let image: CGImage?
         if let annotator, annotatorDisplayID == target.displayID, !annotator.document.isEmpty {
@@ -571,23 +544,9 @@ final class ScreenshotSession: OverlayEventHandler {
     private func refresh() {
         updateCanvasBounds()
         for (id, window) in overlays {
-            guard let view = window.contentView as? OverlayView, let frozen = displays[id] else { continue }
-            var state = OverlayState(mode: mode, isActiveScreen: id == activeDisplayID)
-            if mode == .region {
-                if let selection = selector.selection, selector.selectionDisplayID == id {
-                    state.region = selection
-                    state.regionStyle = .selection
-                } else if selector.selection == nil, let window = selector.hoveredWindow, selector.hoveredDisplayID == id {
-                    state.region = window
-                    state.regionStyle = .window
-                }
-                if let region = state.region {
-                    state.regionPixelSize = CGSize(width: region.width * frozen.scale, height: region.height * frozen.scale)
-                    state.cornerRadius = cornerRadius
-                    let origin = frozen.screen.frame.origin
-                    state.region = region.offsetBy(dx: -origin.x, dy: -origin.y)
-                }
-            }
+            guard let view = window.contentView as? OverlayView else { continue }
+            var state = selector.overlayState(for: id, mode: mode, isActive: id == activeDisplayID)
+            if state.region != nil { state.cornerRadius = cornerRadius }
             view.apply(state)
         }
         updateMagnifier()

@@ -9,7 +9,7 @@ import SwiftUI
 /// - Enter / 空格：跳过倒计时立即开始
 /// 倒计时窗口在开始录制前就关闭，而且属于 Velos，不会出现在视频里。
 @MainActor
-final class RecordingCountdown: NSPanel {
+final class RecordingCountdown: ScreenPanel {
     enum Outcome { case finished, cancelled }
 
     private let number = CountdownNumber()
@@ -29,15 +29,7 @@ final class RecordingCountdown: NSPanel {
         let inset = Self.shadowInset
         let frame = CGRect(x: (region.midX - size.width / 2 - inset).rounded(), y: (region.midY - size.height / 2 - inset).rounded(),
                            width: size.width + inset * 2, height: size.height + inset * 2)
-        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = .screenSaver
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        animationBehavior = .none
+        super.init(frame: frame, level: .screenSaver)
 
         let root = NSView(frame: CGRect(origin: .zero, size: frame.size))
         contentView = root

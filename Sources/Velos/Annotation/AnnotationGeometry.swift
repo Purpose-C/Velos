@@ -160,17 +160,6 @@ extension Annotation {
     }
 
     private static func resized(_ rect: CGRect, handle: RegionSelector.Handle, to p: CGPoint, keepRatio: Bool) -> CGRect {
-        var minX = rect.minX, maxX = rect.maxX, minY = rect.minY, maxY = rect.maxY
-        switch handle {
-        case .topLeft: minX = p.x; maxY = p.y
-        case .top: maxY = p.y
-        case .topRight: maxX = p.x; maxY = p.y
-        case .right: maxX = p.x
-        case .bottomRight: maxX = p.x; minY = p.y
-        case .bottom: minY = p.y
-        case .bottomLeft: minX = p.x; minY = p.y
-        case .left: minX = p.x
-        }
         // 拖角时的锚点：对面那个角
         let anchor: CGPoint? = switch handle {
         case .topLeft: CGPoint(x: rect.maxX, y: rect.minY)
@@ -187,7 +176,7 @@ extension Annotation {
             let end = CGPoint(x: anchor.x + (w < 0 ? -width : width), y: anchor.y + (h < 0 ? -height : height))
             return box(anchor, end)
         }
-        return CGRect(x: min(minX, maxX), y: min(minY, maxY), width: abs(maxX - minX), height: abs(maxY - minY))
+        return handle.dragged(rect, to: p)
     }
 
     /// 端点：按住 Shift 时沿 45° 的整数倍方向（相对另一端）

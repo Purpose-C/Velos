@@ -1838,13 +1838,13 @@ enum DebugUITest {
         session.debugSetStyle(AnnotationStyle())
         let green = AnnotationPalette.colors[2], yellow = AnnotationPalette.colors[1]
         session.debugSelectTool(.rectangle)
-        toolbar.onSelectSize?(2)
-        toolbar.onSelectColor?(green)
+        toolbar.onChangeStyle?({ $0.size = 2 })
+        toolbar.onChangeStyle?({ $0.color = green })
         session.debugSelectTool(.arrow)
         check("换到箭头：还是箭头自己的样式（不跟矩形走）", annotator.style.size == 4
               && annotator.style.color.isSameColor(as: AnnotationPalette.colors[0]))
-        toolbar.onSelectSize?(7)
-        toolbar.onSelectColor?(yellow)
+        toolbar.onChangeStyle?({ $0.size = 7 })
+        toolbar.onChangeStyle?({ $0.color = yellow })
         toolbar.debugOpacitySlider.set(0.6)
         session.debugSelectTool(.rectangle)
         check("换回矩形：恢复矩形上次的粗细 2、绿色、100%", annotator.style.size == 2
@@ -1859,7 +1859,7 @@ enum DebugUITest {
         // 选着箭头工具时改选中的矩形：记到矩形上，箭头的样式不变
         session.overlayMouseDown(at: g(121, 145))
         session.overlayMouseUp(at: g(121, 145))
-        toolbar.onSelectSize?(2)
+        toolbar.onChangeStyle?({ $0.size = 2 })
         check("改选中的矩形：记作矩形的样式，箭头工具的样式不变", annotator.selectedID == firstID
               && document.annotation(withID: firstID)?.size == 2
               && ToolStyleMemory.style(for: .rectangle).size == 2 && annotator.style.size == 7)

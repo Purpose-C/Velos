@@ -3,20 +3,12 @@ import AppKit
 // MARK: - 选区外变暗 + 边框 + 提示（不拦截鼠标）
 
 @MainActor
-final class LongCaptureOverlay: NSPanel {
+final class LongCaptureOverlay: ScreenPanel {
     var message: String? { didSet { (contentView as? OverlayContent)?.message = message } }
 
     init(screen: NSScreen, region: CGRect) {
-        super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = .statusBar
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
+        super.init(frame: screen.frame)
         ignoresMouseEvents = true   // 鼠标、滚轮都穿过去，交给下面的 App
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        animationBehavior = .none
         let local = region.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
         contentView = OverlayContent(frame: CGRect(origin: .zero, size: screen.frame.size), region: local)
     }
@@ -28,9 +20,6 @@ final class LongCaptureOverlay: NSPanel {
         return content.pillFrame(for: message)
     }
     #endif
-
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 
     private final class OverlayContent: NSView {
         let region: CGRect

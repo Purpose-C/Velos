@@ -4,7 +4,7 @@ import AppKit
 
 /// [自动滚动] | 长度 | [取消] [编辑] [钉图] [保存] [完成]
 @MainActor
-final class LongCaptureBar: NSPanel {
+final class LongCaptureBar: ScreenPanel {
     var onAutoScroll: (() -> Void)?
     var onCancel: (() -> Void)?
     var onSave: (() -> Void)?
@@ -26,16 +26,7 @@ final class LongCaptureBar: NSPanel {
     private static let inset: CGFloat = 40   // 给投影留出空间
 
     init() {
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = .statusBar
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        animationBehavior = .none
-
+        super.init()
         let root = NSView()
         contentView = root
         root.addSubview(bar)
@@ -50,9 +41,6 @@ final class LongCaptureBar: NSPanel {
         for view in [autoButton, lengthLabel, cancelButton, editButton, pinButton, saveButton, doneButton] as [NSView] { bar.addSubview(view) }
         setLength(0)
     }
-
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 
     /// 显示拼好的长度：「已拼接 2400 像素」
     func setLength(_ pixels: Int) {

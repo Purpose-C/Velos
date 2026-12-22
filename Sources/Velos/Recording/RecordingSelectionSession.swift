@@ -151,17 +151,8 @@ final class RecordingSelectionSession: OverlayEventHandler {
 
     /// Enter / 「开始录制」：区域模式录选区（没有选区录高亮的窗口），全屏模式录鼠标所在的屏幕
     func confirm() {
-        guard !isFinished else { return }
-        let target: (rect: CGRect, displayID: CGDirectDisplayID)
-        switch mode {
-        case .region:
-            guard let regionTarget = selector.target else { return }   // 什么都没选：不做任何事
-            target = regionTarget
-        case .fullscreen:
-            guard let screen = screens[activeDisplayID] else { return }
-            target = (screen.frame, activeDisplayID)
-        }
-        guard let screen = screens[target.displayID] else { return }
+        guard !isFinished, let target = selector.target(in: mode, activeDisplayID: activeDisplayID),   // 什么都没选：不做任何事
+              let screen = screens[target.displayID] else { return }
         onConfirm?(RecordingTarget(displayID: target.displayID, rect: target.rect, screen: screen,
                                    scale: screen.backingScaleFactor))
     }
@@ -170,28 +161,13 @@ final class RecordingSelectionSession: OverlayEventHandler {
 
     private func refresh() {
         for (id, window) in overlays {
-            guard let view = window.contentView as? OverlayView, let screen = screens[id] else { continue }
-            var state = OverlayState(mode: mode, isActiveScreen: id == activeDisplayID)
-            if mode == .region {
-                if let selection = selector.selection, selector.selectionDisplayID == id {
-                    state.region = selection
-                    state.regionStyle = .selection
-                } else if selector.selection == nil, let window = selector.hoveredWindow, selector.hoveredDisplayID == id {
-                    state.region = window
-                    state.regionStyle = .window
-                }
-                if let region = state.region {
-                    state.regionPixelSize = CGSize(width: region.width * screen.backingScaleFactor,
-                                                   height: region.height * screen.backingScaleFactor)
-                    state.region = region.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
-                }
-            }
-            view.apply(state)
+            guard let view = window.contentView as? OverlayView else { continue }
+            view.apply(selector.overlayState(for: id, mode: mode, isActive: id == activeDisplayID))
         }
         placeOptionsBar()
     }
 
-    /// 选项条：区域模式在选区下方右对齐（放不下放上方，再不行放选区内）；全屏模式在屏幕底部中央
+    /// 选项条和截图的工具栏摆在一样的地方
     private func placeOptionsBar() {
         let targetID = mode == .region ? selector.selectionDisplayID : activeDisplayID
         guard let id = targetID, let screen = screens[id], let view = overlays[id]?.contentView,
@@ -204,21 +180,8 @@ final class RecordingSelectionSession: OverlayEventHandler {
             optionsBar.removeFromSuperview()
             view.addSubview(optionsBar)
         }
-        let bounds = view.bounds
-        let size = optionsBar.frame.size
-        var frame: CGRect
-        if mode == .region, let selection = selector.selection {
-            let s = selection.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
-            frame = CGRect(x: s.maxX - size.width, y: s.minY - 8 - size.height, width: size.width, height: size.height)
-            if frame.minY < bounds.minY + 4 {
-                frame.origin.y = s.maxY + 30
-                if frame.maxY > bounds.maxY - 4 { frame.origin.y = s.minY + 8 }
-            }
-        } else {
-            frame = CGRect(x: (bounds.width - size.width) / 2, y: 28, width: size.width, height: size.height)
-        }
-        frame.origin.x = min(max(frame.minX, bounds.minX + 4), bounds.maxX - size.width - 4)
-        optionsBar.setFrameOrigin(CGPoint(x: frame.minX.rounded(), y: frame.minY.rounded()))
+        let selection = mode == .region ? selector.selection?.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY) : nil
+        optionsBar.setFrameOrigin(ToolbarPlacement.origin(size: optionsBar.frame.size, selection: selection, in: view.bounds))
     }
 
     private func track(_ point: NSPoint) {
@@ -232,9 +195,8 @@ final class RecordingSelectionSession: OverlayEventHandler {
 
     func overlayKeyDown(_ event: NSEvent) -> Bool {
         guard !isFinished else { return false }
-        let arrowKeys = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow]
         // 按住不放的自动重复：除方向键外一律忽略
-        if event.isARepeat && !arrowKeys.contains(Int(event.keyCode)) { return true }
+        if event.isARepeat && ArrowKey.direction(event.keyCode) == nil { return true }
         if hotkey.matches(event) {
             setMode(.region)
             return true
@@ -252,16 +214,9 @@ final class RecordingSelectionSession: OverlayEventHandler {
             confirm()
         case kVK_Space where modifiers.isEmpty:
             selector.isSpaceDown = true
-        case let key where arrowKeys.contains(key) && mode == .region:
-            guard modifiers.subtracting(.shift).isEmpty else { return false }
-            let step = modifiers.contains(.shift) ? 10 : 1
-            let (dx, dy) = switch key {
-            case kVK_LeftArrow: (-step, 0)
-            case kVK_RightArrow: (step, 0)
-            case kVK_UpArrow: (0, step)
-            default: (0, -step)
-            }
-            if selector.nudge(dxPixels: dx, dyPixels: dy) { refresh() }
+        case _ where mode == .region:
+            guard let direction = ArrowKey.direction(event.keyCode), let step = ArrowKey.step(modifiers) else { return false }
+            if selector.nudge(dxPixels: direction.dx * step, dyPixels: direction.dy * step) { refresh() }
         default:
             return false
         }

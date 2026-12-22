@@ -6,7 +6,7 @@ import AppKit
 /// - 不会成为焦点窗口：点它不会打断正在使用的 App
 /// - 属于 Velos 的窗口，不会被录进视频
 @MainActor
-final class RecordingControlBar: NSPanel {
+final class RecordingControlBar: ScreenPanel {
     /// 磨砂面板周围留出画投影的空间：要比投影的范围大，否则投影被窗口边缘截断，会看到一圈淡淡的方框
     private static let shadowInset: CGFloat = 40
     private static let height: CGFloat = 44
@@ -27,16 +27,7 @@ final class RecordingControlBar: NSPanel {
         self.manager = manager
         stopButton = PillButton(title: "停止", symbol: "stop.fill", color: WarmPalette.hot,
                                 help: "停止录制（\(CaptureCoordinator.shared.recordingHotkey.displayString)）")
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = .statusBar
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false   // 投影由磨砂面板自己画
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        animationBehavior = .none
-
+        super.init()
         let root = DragArea()
         contentView = root
         root.addSubview(bar)
@@ -62,9 +53,6 @@ final class RecordingControlBar: NSPanel {
     }
 
     /// 不抢键盘焦点
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-
     override func close() {
         timer?.invalidate()
         timer = nil
@@ -223,7 +211,7 @@ private final class DragArea: NSView {
 /// 录制区域的边框：录制中是红色实线，暂停时变成杏色虚线。
 /// 画在录制区域外侧，不挡住内容；鼠标可以穿透；属于 Velos 的窗口，不会被录进视频。
 @MainActor
-final class RecordingFrameWindow: NSPanel {
+final class RecordingFrameWindow: ScreenPanel {
     private let shape = CAShapeLayer()
 
     var isPaused = false { didSet { updateStyle() } }
@@ -232,16 +220,8 @@ final class RecordingFrameWindow: NSPanel {
         // 区域录制：边框画在区域外 1~3pt；全屏录制：沿屏幕边缘画在内侧
         let outset: CGFloat = 3
         let frame = isFullScreen ? screen.frame : region.insetBy(dx: -outset, dy: -outset)
-        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init(frame: frame)
         ignoresMouseEvents = true
-        level = .statusBar
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        animationBehavior = .none
 
         let view = NSView(frame: CGRect(origin: .zero, size: frame.size))
         view.wantsLayer = true
@@ -256,9 +236,6 @@ final class RecordingFrameWindow: NSPanel {
         contentView = view
         updateStyle()
     }
-
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 
     private func updateStyle() {
         CATransaction.begin()

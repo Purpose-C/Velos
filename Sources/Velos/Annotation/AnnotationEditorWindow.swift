@@ -87,7 +87,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         canvas = EditorCanvasView(image: image, imageSize: imageSize, displaySize: displaySize, scale: capture.scale)
         // 最大放大到原图 1 个像素 = 屏幕 4 个像素（再大只是更大的马赛克，看不到更多细节）；最小能看到整张图
         pixelRatio = capture.scale / screen.backingScaleFactor
-        zoomView = EditorZoomView(frame: CGRect(origin: .zero, size: viewSize), canvas: canvas, image: image,
+        zoomView = EditorZoomView(frame: CGRect(origin: .zero, size: viewSize), canvas: canvas,
                                   minMagnification: fitAll / zoom, maxMagnification: max(1, 4 * pixelRatio / zoom))
         let contentSize = CGSize(width: max(viewSize.width, 560), height: viewSize.height + toolbarArea)
         window = EditorWindow(contentRect: CGRect(origin: .zero, size: contentSize),
@@ -134,16 +134,7 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
         zoomView.scrollToStart()   // 长截图从开头看起
 
         toolbar.onSelectTool = { [weak self] tool in self?.annotator.tool = tool }
-        toolbar.onSelectColor = { [weak self] color in self?.updateStyle { $0.color = color } }
-        toolbar.onSelectSize = { [weak self] size in self?.updateStyle { $0.size = size } }
-        toolbar.onSelectOpacity = { [weak self] opacity in self?.updateStyle { $0.opacity = opacity } }
-        toolbar.onToggleFill = { [weak self] in self?.updateStyle { $0.filled.toggle() } }
-        toolbar.onPickColor = { [weak self] color, opacity in
-            self?.updateStyle {
-                $0.color = color
-                if let opacity { $0.opacity = min(max(opacity, 0.1), 1) }
-            }
-        }
+        toolbar.onChangeStyle = { [weak self] change in self?.annotator.updateDisplayedStyle(change) }
         toolbar.onAction = { [weak self] action in self?.perform(action) }
         updateToolbar()
 
@@ -164,10 +155,6 @@ final class AnnotationEditorWindowController: NSObject, NSWindowDelegate {
 
     private func present() {
         window.bringToFront()
-    }
-
-    private func updateStyle(_ change: (inout AnnotationStyle) -> Void) {
-        annotator.updateDisplayedStyle(change)
     }
 
     private func updateToolbar() {

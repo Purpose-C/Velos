@@ -33,13 +33,11 @@ final class EditorZoomView: NSScrollView {
             : NSColor(srgbRed: 0.91, green: 0.86, blue: 0.80, alpha: 1)
     }
 
-    /// - Parameters:
-    ///   - canvas: 图片画布；外面包一层四周留边距的「桌面」，缩小到比窗口还小时居中
-    ///   - image: 原图：投影按它的形状算（透明的圆角处没有投影）
-    init(frame: CGRect, canvas: NSView, image: CGImage, minMagnification: CGFloat, maxMagnification: CGFloat) {
+    /// - Parameter canvas: 图片画布；外面包一层四周留边距的「桌面」，缩小到比窗口还小时居中
+    init(frame: CGRect, canvas: NSView, minMagnification: CGFloat, maxMagnification: CGFloat) {
         super.init(frame: frame)
         contentView = CenteringClipView()
-        documentView = EditorDesk(canvas: canvas, image: image, margin: AnnotationEditorWindowController.margin)
+        documentView = EditorDesk(canvas: canvas, margin: AnnotationEditorWindowController.margin)
         drawsBackground = true
         backgroundColor = Self.deskColor
         contentView.drawsBackground = true
@@ -226,7 +224,7 @@ final class EditorCanvasView: NSView {
 /// 编辑窗口的「桌面」：图片画布放在中间，四周留一圈和窗口同色的边距（整个界面一个颜色，不画投影）。
 /// 边距里点不到画布，所以标注只能从图片里开始画。
 final class EditorDesk: NSView {
-    init(canvas: NSView, image: CGImage, margin: CGFloat) {
+    init(canvas: NSView, margin: CGFloat) {
         super.init(frame: CGRect(x: 0, y: 0, width: canvas.frame.width + margin * 2, height: canvas.frame.height + margin * 2))
         canvas.setFrameOrigin(CGPoint(x: margin, y: margin))
         addSubview(canvas)
@@ -236,23 +234,6 @@ final class EditorDesk: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override var isFlipped: Bool { false }
-
-    /// 图片四角透明的圆角有多大（像素）：沿左上角的对角线往里找第一个不透明的像素，
-    /// 圆弧到对角线的距离是半径的 (1 - 1/√2) 倍。四角不透明（普通截图、长截图）时是 0
-    static func transparentCornerRadius(of image: CGImage) -> CGFloat {
-        let size = min(64, image.width, image.height)
-        guard size > 0, image.alphaInfo != .none, image.alphaInfo != .noneSkipLast, image.alphaInfo != .noneSkipFirst,
-              let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
-        // 只画左上角那一小块（CGContext 原点在左下角：把图片的顶部对齐到这块的顶部）
-        ctx.draw(image, in: CGRect(x: 0, y: size - image.height, width: image.width, height: image.height))
-        guard let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
-        for k in 0..<size where data[k * size * 4 + k * 4 + 3] > 200 {   // 位图的第 0 行是最上面一行
-            return k == 0 ? 0 : CGFloat(k) / (1 - 1 / 2.0.squareRoot())
-        }
-        return 0
-    }
 }
 
 /// 缩小到比窗口还小时，把图片放在中间（系统默认贴在左下角）

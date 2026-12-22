@@ -7,7 +7,7 @@ import VelosOCRKit
 /// 不接收鼠标、不抢焦点。
 @MainActor
 final class RecognitionHUD {
-    private let window: NSPanel
+    private let window = ScreenPanel()
     private let anchor: CGRect
     private var closeTask: Task<Void, Never>?
 
@@ -21,16 +21,7 @@ final class RecognitionHUD {
     /// - Parameter rect: 选区（全局坐标）
     init(around rect: CGRect) {
         anchor = rect
-        window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.level = .statusBar
         window.ignoresMouseEvents = true
-        // NSPanel 默认在 App 失去前台时自动隐藏；截屏翻译结束时焦点已经还给原来的 App，必须关掉，否则一出现就消失
-        window.hidesOnDeactivate = false
-        window.isReleasedWhenClosed = false
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
     }
 
     func showMessage(_ text: String, symbol: String = "text.viewfinder") {

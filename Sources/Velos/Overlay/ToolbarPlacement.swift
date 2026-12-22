@@ -3,7 +3,7 @@ import CoreGraphics
 /// 截图界面的标注工具栏放在哪里（都是遮罩视图里的坐标）
 enum ToolbarPlacement {
     /// - Parameters:
-    ///   - size: 工具栏大小
+    ///   - size: 工具栏大小（截图的标注工具栏、录屏的选项条）
     ///   - selection: 区域模式的选区；全屏模式传 nil
     ///   - bounds: 遮罩视图（整块屏幕）
     /// - Returns: 工具栏左下角。区域模式在选区下方右对齐；下方放不下就放上方（让出尺寸标签的位置）；

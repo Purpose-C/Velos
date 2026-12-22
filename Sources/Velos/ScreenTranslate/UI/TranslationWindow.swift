@@ -198,7 +198,7 @@ final class TranslationWindow: NSObject, NSWindowDelegate {
         }) { monitors.append(local) }
     }
 
-    /// Velos 自己收到的事件：点别的窗口关闭；在结果窗口里按 Esc 关闭、编辑快捷键（Velos 没有「编辑」菜单）
+    /// Velos 自己收到的事件：点别的窗口关闭；在结果窗口里按 Esc 关闭，编辑快捷键直接转给输入框（不靠主菜单）
     private func handleLocal(_ event: NSEvent) -> NSEvent? {
         guard !isClosed else { return event }
         if event.type != .keyDown {

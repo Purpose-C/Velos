@@ -700,24 +700,13 @@ final class ClotheslineController {
 }
 
 /// 屏幕顶上一条透明的面板：浮在所有 App、所有桌面上，从不抢焦点，只有卡片上能点，其他地方点击穿透
-final class ClotheslinePanel: NSPanel {
+final class ClotheslinePanel: ScreenPanel {
     init(content: NSView) {
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = false
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-        hidesOnDeactivate = false
+        super.init(level: .floating)
         isMovable = false
-        becomesKeyOnlyIfNeeded = true
         ignoresMouseEvents = true
-        isReleasedWhenClosed = false
         contentView = content
     }
-
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 
     /// 双指滑动、滚轮
     var onScroll: ((NSEvent) -> Void)?
