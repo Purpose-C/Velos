@@ -46,6 +46,13 @@ import Testing
         for _ in 0..<300 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
+    /// 让主线程在某种状态下转一会儿（菜单开着时系统就是这样转的）。
+    /// 期间别的测试插不进来：机器再慢，过去的时间也差不多就是这么久
+    func spin(_ mode: RunLoop.Mode, until done: () -> Bool, atMost seconds: TimeInterval) {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while !done(), Date() < end { _ = RunLoop.main.run(mode: mode, before: Date(timeIntervalSinceNow: 0.02)); usleep(2000) }
+    }
+
     @Test func 捏合放大缩小指针下面的钉图() throws {
         let pin = try makePin(), router = router(Ledger()) { pin }
         #expect(router.handle(try pinch(0, .began)))
@@ -86,7 +93,7 @@ import Testing
         #expect(ledger.borrowed == 1)
         router.fingers(.cancelled, on: pin)   // 变成捏合时，系统先说滚动取消
         _ = router.handle(try pinch(0, .began))
-        try await Task.sleep(for: .milliseconds(500))   // 捏得比较久
+        spin(.default, until: { false }, atMost: 0.5)   // 捏得比较久
         #expect(ledger.returned == 0)
         _ = router.handle(try pinch(0, .ended))
         await wait { ledger.returned == 1 }
@@ -109,11 +116,6 @@ import Testing
         let pin = try makePin(), ledger = Ledger(), router = router(ledger) { pin }
         router.fingers(.mayBegin, on: pin)
         router.giveBack(after: 0.05)
-        /// 让主线程在某种状态下转一会儿（菜单开着时系统就是这样转的）
-        func spin(_ mode: RunLoop.Mode, until done: () -> Bool, atMost seconds: TimeInterval) {
-            let end = Date(timeIntervalSinceNow: seconds)
-            while !done(), Date() < end { _ = RunLoop.main.run(mode: mode, before: Date(timeIntervalSinceNow: 0.02)); usleep(2000) }
-        }
         spin(.eventTracking, until: { false }, atMost: 0.3)
         #expect(ledger.returned == 0)
         spin(.default, until: { ledger.returned == 1 }, atMost: 3)
