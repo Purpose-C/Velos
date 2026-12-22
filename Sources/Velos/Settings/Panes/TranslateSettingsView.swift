@@ -24,8 +24,9 @@ struct TranslateSettingsView: View {
 
             SettingsSection(title: "翻译") {
                 SettingsRow(title: "引擎") {
-                    Picker("", selection: $prefs.defaultEngine) {
-                        ForEach(engines.selectable) { Text($0.displayName).tag($0.rawValue) }
+                    // 选的那家没有 Key 时实际用 Apple 翻译，这里也显示它
+                    Picker("", selection: Binding(get: { EngineRouting.preferred }, set: { prefs.defaultEngine = $0.rawValue })) {
+                        ForEach(engines.selectable) { Text($0.displayName).tag($0) }
                     }
                     .labelsHidden()
                     .fixedSize()

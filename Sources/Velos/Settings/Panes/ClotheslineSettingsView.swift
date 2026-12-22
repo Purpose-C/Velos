@@ -19,7 +19,7 @@ struct ClotheslineSettingsView: View {
 
             // 绳上看不见的操作：一条一行，左边做什么，右边怎么做
             SettingsSection(title: "小技巧") {
-                tip("放下来", "⌥ + 推到屏幕顶，或 \(prefs.clotheslineHotkey.displayString)")
+                tip("放下来", (prefs.clotheslineHover ? "⌥ + 推到屏幕顶，或 " : "") + prefs.clotheslineHotkey.displayString)
                 tip("看更早的", "双指左右滑，或滚轮")
                 tip("复制", "单击图片")
                 tip("取下", "左上角 ✕，或 Delete")
