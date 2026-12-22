@@ -133,7 +133,7 @@ final class RecordingManager: ObservableObject {
                 highlighter?.start()
                 watchSystemEvents()
                 let s = recorder.settings
-                Log.capture.notice("开始录制：\(s.pixelWidth)×\(s.pixelHeight) 像素，\(s.fps) fps，\(s.codec == .hevc ? "HEVC" : "H.264", privacy: .public)，码率 \(ScreenRecorder.bitRate(for: s) / 1_000_000) Mbps，系统声音 \(s.capturesSystemAudio)，麦克风 \(s.capturesMicrophone)，点击高亮 \(self.highlighter != nil)")
+                Log.capture.notice("开始录制：\(s.pixelWidth)×\(s.pixelHeight) 像素，\(s.fps) fps，\(s.resolution.usesHEVC ? "HEVC" : "H.264", privacy: .public)，码率 \(ScreenRecorder.bitRate(for: s) / 1_000_000) Mbps，系统声音 \(s.capturesSystemAudio)，麦克风 \(s.capturesMicrophone)，点击高亮 \(self.highlighter != nil)")
             } catch {
                 session.finish()
                 hideChrome()
@@ -174,13 +174,7 @@ final class RecordingManager: ObservableObject {
                                 width: CGFloat(nativeWidth) / scale,
                                 height: CGFloat(nativeHeight) / scale)
 
-        // 设置为 1080p 时，超过 1920×1080 的按比例缩小
-        var width = nativeWidth, height = nativeHeight
-        if prefs.recordingResolution == .p1080, width > 1920 || height > 1080 {
-            let factor = min(1920 / Double(width), 1080 / Double(height))
-            width = Int(Double(width) * factor) & ~1
-            height = Int(Double(height) * factor) & ~1
-        }
+        let size = prefs.recordingResolution.size(fitting: nativeWidth, nativeHeight)
 
         // 麦克风：没有权限就不录（录屏照常进行），控制条上会提示
         let microphoneAuthorized = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -201,9 +195,9 @@ final class RecordingManager: ObservableObject {
         let url = SaveLocation.uniqueURL(in: directory, fileName: SaveLocation.fileName(prefix: "录屏", fileExtension: "mp4"))
 
         return ScreenRecorder.Settings(
-            filter: filter, sourceRect: sourceRect, pixelWidth: max(width, 2), pixelHeight: max(height, 2),
+            filter: filter, sourceRect: sourceRect, pixelWidth: size.width, pixelHeight: size.height,
             fps: prefs.recordingFrameRate.rawValue, showsCursor: prefs.recordingShowsCursor,
-            codec: prefs.videoCodec, quality: prefs.videoQuality,
+            resolution: prefs.recordingResolution,
             isWideGamut: target.screen.canRepresent(.p3),
             capturesSystemAudio: prefs.recordSystemAudio,
             capturesMicrophone: capturesMicrophone, microphoneDeviceID: microphoneID,
@@ -346,7 +340,7 @@ final class RecordingManager: ObservableObject {
         isMicrophoneMuted = false
         capturesMicrophone = false
         state = .idle
-        if let savedURL, Preferences.shared.recordingShowThumbnail {
+        if let savedURL {
             await ThumbnailManager.shared.showRecording(savedURL, on: screen)
         }
     }

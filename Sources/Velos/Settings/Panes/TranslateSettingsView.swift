@@ -1,42 +1,47 @@
 import VelosOCRKit
 import SwiftUI
 
-/// 截屏翻译：文字识别、翻译、在线翻译（快捷键在「快捷键」里）
+/// 截屏翻译：译成什么、用哪个引擎（在线的选好后填 Key）、语言包
 struct TranslateSettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var engines = EngineSettingsModel.shared
     @ObservedObject private var packs = LanguagePacks.shared
 
-    /// 语言选项（常用的几种；空字符串 = 跟随系统 / 自动）
+    /// 语言选项（常用的几种；空字符串 = 自动）
     private static let languages: [TranslateLanguage] = [
         .simplifiedChinese, .traditionalChinese, .english, .japanese, .korean,
         .french, .german, .spanish, .russian,
     ]
+    /// 在线引擎：翻译服务（免费额度多的在前）和大模型
+    private static let services: [EngineID] = [.tencent, .volcengine, .baidu, .youdao, .deepl, .azure]
+    private static let models: [EngineID] = [.claude, .openAI]
 
     var body: some View {
         SettingsPane {
-            SettingsSection(title: "文字识别") {
-                SettingsRow(title: "优先语言") {
-                    languagePicker($prefs.ocrPreferredLanguage, empty: "跟随系统")
-                }
-                SwitchRow(title: "智能排版", isOn: $prefs.ocrSmartLayout)
-                SwitchRow(title: "识别二维码", isOn: $prefs.ocrDetectsQRCodes)
-            }
-
-            SettingsSection(title: "翻译") {
-                SettingsRow(title: "引擎") {
-                    // 选的那家没有 Key 时实际用 Apple 翻译，这里也显示它
-                    GlassPopup(title: EngineRouting.preferred.displayName) {
-                        Picker("", selection: Binding(get: { EngineRouting.preferred }, set: { prefs.defaultEngine = $0.rawValue })) {
-                            ForEach(engines.selectable) { Text($0.displayName).tag($0) }
-                        }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
-                    }
-                }
-                SettingsRow(title: "译成") {
+            SettingsSection {
+                SettingsRow(title: "翻译成") {
                     languagePicker($prefs.defaultTargetLanguage, empty: "自动")
                 }
+                SettingsRow(title: "翻译引擎", caption: engines.result(EngineRouting.chosen)) {
+                    HStack(spacing: 8) {
+                        engineAction(EngineRouting.chosen)
+                        GlassPopup(title: EngineRouting.chosen.displayName) {
+                            Picker("", selection: $prefs.defaultEngine) {
+                                Text(EngineID.apple.displayName).tag(EngineID.apple.rawValue)
+                                Divider()
+                                ForEach(Self.services) { Text($0.displayName).tag($0.rawValue) }
+                                Divider()
+                                ForEach(Self.models) { Text($0.displayName).tag($0.rawValue) }
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                        }
+                    }
+                }
+                EngineKeyRows(model: engines, engine: EngineRouting.chosen)
+            }
+
+            SettingsSection {
                 SettingsRow(title: "离线语言包") {
                     GlassPopup(title: packs.title) {
                         if !packs.installed.isEmpty {
@@ -50,19 +55,24 @@ struct TranslateSettingsView: View {
                     }
                     .disabled(packs.downloading != nil)
                 }
-                SwitchRow(title: "自动复制译文", isOn: $prefs.translateAutoCopy)
-                SettingsRow(title: "朗读语速") {
-                    GlassSegmented(options: [(0.42, "慢"), (0.5, "正常"), (0.57, "快")], selection: $prefs.speechRate,
-                                  segmentWidth: 52)
-                }
-                SwitchRow(title: "窗口默认钉住", isOn: $prefs.translateWindowPinnedByDefault)
-            }
-
-            SettingsSection(title: "在线翻译") {
-                OnlineEngineRows(model: engines, prompt: $prefs.llmPrompt)
+                SwitchRow(title: "译完自动复制", isOn: $prefs.translateAutoCopy)
             }
         }
         .task { await packs.refresh() }
+    }
+
+    /// 在线引擎：没填好 Key 时去申请，填好了可以测试
+    @ViewBuilder private func engineAction(_ engine: EngineID) -> some View {
+        if engine == .apple {
+            EmptyView()
+        } else if engine.hasCredentials {
+            Button(engines.testing.contains(engine) ? "测试中…" : "测试") { engines.test(engine) }
+                .buttonStyle(CapsuleButtonStyle())
+                .disabled(engines.testing.contains(engine))
+        } else if let url = engine.consoleURL {
+            Button("申请 Key") { NSWorkspace.shared.open(url) }
+                .buttonStyle(CapsuleButtonStyle())
+        }
     }
 
     private func languagePicker(_ selection: Binding<String>, empty: String) -> some View {
@@ -86,29 +96,6 @@ final class EngineSettingsModel: ObservableObject {
     @Published private var values: [String: String] = [:]
     @Published private(set) var testResults: [EngineID: (ok: Bool, text: String)] = [:]
     @Published private(set) var testing: Set<EngineID> = []
-    /// 「在线翻译」里当前显示的服务商：先显示已启用的第一个，没有就显示腾讯翻译君
-    @Published var selected: EngineID = {
-        let enabled = Set(Preferences.shared.enabledEngines)
-        return [EngineID.tencent, .volcengine, .baidu, .youdao, .deepl, .azure, .openAI, .claude]
-            .first { enabled.contains($0.rawValue) } ?? .tencent
-    }()
-
-    /// 默认引擎可选的：Apple 翻译 + 已启用并填了 Key 的引擎
-    var selectable: [EngineID] {
-        _ = values   // 填了 Key 后刷新
-        return EngineRouting.available
-    }
-
-    func isEnabled(_ engine: EngineID) -> Bool { Preferences.shared.enabledEngines.contains(engine.rawValue) }
-
-    func setEnabled(_ engine: EngineID, _ enabled: Bool) {
-        var list = Preferences.shared.enabledEngines.filter { $0 != engine.rawValue }
-        if enabled { list.append(engine.rawValue) }
-        Preferences.shared.enabledEngines = list
-        if !enabled, Preferences.shared.defaultEngine == engine.rawValue { Preferences.shared.defaultEngine = EngineID.apple.rawValue }
-        objectWillChange.send()
-    }
-
     /// 输入框绑定。改的时候写回（Key、ID 写钥匙串，配置写设置）。
     /// 读的时候：配置照常显示；钥匙串里的 Key、ID 不读出来显示——读钥匙串内容要弹密码框（每次更新签名都不同），
     /// 已经保存的在输入框里提示「已保存」，要换就直接输入新的
@@ -139,6 +126,9 @@ final class EngineSettingsModel: ObservableObject {
         testResults[engine] = nil
     }
 
+    /// 最近一次测试的结果
+    func result(_ engine: EngineID) -> String? { testResults[engine].map { ($0.ok ? "✓ " : "⚠️ ") + $0.text } }
+
     /// 测试：把「Hello, world.」翻译成简体中文
     func test(_ engine: EngineID) {
         testing.insert(engine)
@@ -155,113 +145,50 @@ final class EngineSettingsModel: ObservableObject {
     }
 }
 
-/// 需要 Key 的在线引擎：先选服务商，下面是它的开关、Key 和测试；可以逐个启用多个。
-/// 启用后才会联网，原文只发给启用的服务商，Key 存在钥匙串里
-private struct OnlineEngineRows: View {
+/// 选的引擎要填的 Key（Apple 翻译没有）。填好才会联网，原文只发给选的这一家，Key 存在钥匙串里
+private struct EngineKeyRows: View {
     @ObservedObject var model: EngineSettingsModel
-    @Binding var prompt: String
-
-    /// 翻译服务（免费额度多的在前）和大模型
-    static let services: [EngineID] = [.tencent, .volcengine, .baidu, .youdao, .deepl, .azure]
-    static let models: [EngineID] = [.openAI, .claude]
+    let engine: EngineID
 
     var body: some View {
-        let engine = model.selected
-        SettingsRow(title: "服务商") {
-            GlassPopup(title: engine.displayName) {
-                Picker("", selection: $model.selected) {
-                    Section("翻译服务") {
-                        ForEach(Self.services) { Text(label($0)).tag($0) }
-                    }
-                    Section("大模型") {
-                        ForEach(Self.models) { Text(label($0)).tag($0) }
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            }
-        }
-        SwitchRow(title: "启用", isOn: Binding(get: { model.isEnabled(engine) }, set: { model.setEnabled(engine, $0) }))
         ForEach(engine.fields, id: \.key) { field in
-            SettingsRow(title: field.label) {
-                let saved = model.isSavedInKeychain(engine, field.key)
-                HStack(spacing: 6) {
-                    let text = model.binding(engine, field.key)
-                    Group {
-                        if field.secret {
-                            SecureField(field.label, text: text, prompt: Text(""))
-                        } else {
-                            TextField(field.label, text: text, prompt: Text(""))
-                        }
-                    }
-                    .textFieldStyle(.plain)
-                    .overlay(alignment: .leading) {
-                        // 不用系统的占位字：它在玻璃上太淡，也不让改颜色
-                        if text.wrappedValue.isEmpty {
-                            Text(saved ? "已保存" : field.placeholder)
-                                .foregroundStyle(Color.inkSecondary)
-                                .lineLimit(1)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .font(.system(size: 12))
-                    .padding(.horizontal, 10)
-                    .frame(width: 210, height: 24)
-                    .glassWell()
-                    if saved {
-                        Button("清除") { model.clear(engine, field.key) }
-                            .buttonStyle(CapsuleButtonStyle())
-                    }
-                }
-            }
-        }
-        SettingsRow(title: "测试", caption: model.testResults[engine].map { ($0.ok ? "✓ " : "⚠️ ") + $0.text }) {
-            HStack(spacing: 10) {
-                if let url = engine.consoleURL {
-                    Button("申请 Key") { NSWorkspace.shared.open(url) }
-                        .buttonStyle(CapsuleButtonStyle())
-                }
-                Button(model.testing.contains(engine) ? "测试中…" : "测试") { model.test(engine) }
-                    .buttonStyle(CapsuleButtonStyle())
-                    .disabled(model.testing.contains(engine) || !engine.hasCredentials)
-            }
-        }
-        if engine.isLLM {
-            LLMPromptEditor(prompt: $prompt)
+            SettingsRow(title: field.label) { input(field) }
         }
     }
 
-    private func label(_ engine: EngineID) -> String {
-        model.isEnabled(engine) ? "\(engine.displayName)  ✓" : engine.displayName
-    }
-}
-
-/// 大模型翻译的提示词：留空用默认的；{source}、{target} 会换成原文语言、目标语言
-private struct LLMPromptEditor: View {
-    @Binding var prompt: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("提示词")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.ink)
-                Spacer()
-                if !prompt.isEmpty {
-                    Button("恢复默认") { prompt = "" }
-                        .buttonStyle(CapsuleButtonStyle())
+    private func input(_ field: EngineID.Field) -> some View {
+        let text = model.binding(engine, field.key)
+        let saved = model.isSavedInKeychain(engine, field.key)
+        return HStack(spacing: 4) {
+            Group {
+                if field.secret {
+                    SecureField(field.label, text: text, prompt: Text(""))
+                } else {
+                    TextField(field.label, text: text, prompt: Text(""))
                 }
             }
-            TextEditor(text: Binding(get: { prompt.isEmpty ? LLMTranslation.defaultPrompt : prompt },
-                                     set: { prompt = $0 == LLMTranslation.defaultPrompt ? "" : $0 }))
-                .font(.system(size: 12))
-                .foregroundStyle(Color.ink)
-                .scrollContentBackground(.hidden)
-                .scrollIndicators(.never)
-                .frame(height: 96)
-                .padding(6)
-                .glassWell(cornerRadius: 10)
+            .textFieldStyle(.plain)
+            .overlay(alignment: .leading) {
+                // 不用系统的占位字：它在玻璃上太淡，也不让改颜色
+                if text.wrappedValue.isEmpty {
+                    Text(saved ? "已保存" : field.placeholder)
+                        .foregroundStyle(Color.inkSecondary)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                }
+            }
+            if saved {
+                Button { model.clear(engine, field.key) } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.inkSecondary)
+                }
+                .buttonStyle(.plain)
+                .help("清除")
+                .accessibilityLabel("清除")
+            }
         }
-        .padding(12)
+        .font(.system(size: 12))
+        .padding(.horizontal, 10)
+        .frame(width: 190, height: 24)
+        .glassWell()
     }
 }

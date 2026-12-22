@@ -150,7 +150,6 @@ private struct SettingsRootView: View {
         }
         .frame(minWidth: SettingsWindowController.size.width, maxWidth: .infinity,
                minHeight: SettingsWindowController.size.height, maxHeight: .infinity)
-        .fontDesign(.rounded)
         .tint(.accent)
         .background(GlassWindowBackground())
         .ignoresSafeArea()
@@ -212,7 +211,7 @@ private struct SettingsSidebar: View {
             Glyph(name: tab.symbol, size: 14)
                 .frame(width: 20)
             Text(tab.title)
-                .font(.system(size: 13, weight: selected ? .semibold : .medium, design: .rounded))
+                .font(.system(size: 13, weight: selected ? .semibold : .regular))
             Spacer(minLength: 0)
         }
         .foregroundStyle(selected ? Color.accentInk : Color.ink)

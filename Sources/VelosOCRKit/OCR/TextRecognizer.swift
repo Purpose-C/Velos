@@ -30,7 +30,7 @@ public enum OCRError: LocalizedError {
 /// 截屏翻译的文字识别：基于 Apple Vision，完全离线。
 ///
 /// 流程：
-/// 1. Vision 逐行识别（同时可选识别二维码）；画面很大时分块识别（见 TiledPage）
+/// 1. Vision 逐行识别（同时识别二维码）；画面很大时分块识别（见 TiledPage）
 /// 2. 判断是否值得做智能排版：文字够长、或语言很明确时才做；否则逐行原样输出
 /// 3. 智能排版：分带、分栏、排阅读顺序，再逐行判断换行 / 分段 / 接续（见 LayoutComposer、LineJoiner）
 /// 4. 文字很短、语言又不明确时，可用多个候选语言分别识别，挑最可信的结果
@@ -43,7 +43,7 @@ public struct TextRecognizer: Sendable {
         /// 文字短且语言不明确时，用多个候选语言并发识别后择优（更准，但更慢）
         public var selectsBestCandidate = true
         /// 识别二维码（内容追加在文字后面）
-        public var detectsQRCodes = false
+        public var detectsQRCodes = true
         /// 智能排版；关闭时保留原始换行
         public var smartLayout = true
 
@@ -70,7 +70,7 @@ public struct TextRecognizer: Sendable {
     ///   - pointSize: 截图的点尺寸（像素 ÷ 屏幕倍数），排版换算「差了几个字」时使用
     public func recognize(_ image: CGImage, pointSize: CGSize) async throws -> OCRResult {
         try Task.checkCancellation()
-        let qrCodes = options.detectsQRCodes ? Self.detectQRCodes(in: image) : []
+        async let codes = options.detectsQRCodes ? Self.detectQRCodes(in: image) : []
 
         let lines: [OCRLine]
         do {
@@ -78,9 +78,11 @@ public struct TextRecognizer: Sendable {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            let qrCodes = await codes
             guard !qrCodes.isEmpty else { throw error }
             return OCRResult(text: qrCodes.joined(separator: "\n\n"), language: options.language, confidence: 1, lines: [])
         }
+        let qrCodes = await codes
         try Task.checkCancellation()
         guard !lines.isEmpty || !qrCodes.isEmpty else { throw OCRError.noText }
 

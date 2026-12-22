@@ -115,6 +115,8 @@ enum EngineKeychain {
 
     /// 这次运行里读过、写过的内容（"" 表示没有这个条目）
     private static let cache = Mutex<[String: String]>([:])
+    /// 这次运行里查过的「有没有这个条目」：结果窗口每次刷新都要问一遍所有引擎，不能每次都去查钥匙串
+    private static let presence = Mutex<[String: Bool]>([:])
 
     static func get(_ account: String) -> String { read(account) ?? "" }
 
@@ -134,16 +136,23 @@ enum EngineKeychain {
 
     /// 忘掉这次运行里记住的内容，之后的读取直接查钥匙串。
     /// 设置窗口在单独的进程里改了 Key 时 Velos 调用；自测用它检查「真的存进去了、真的删掉了」
-    static func forgetCached() { cache.withLock { $0.removeAll() } }
+    static func forgetCached() {
+        cache.withLock { $0.removeAll() }
+        presence.withLock { $0.removeAll() }
+    }
 
     /// 有没有填（空值不会存进钥匙串，所以「条目在」就是「填了」）。只查属性、不读内容，不弹密码框
     static func exists(_ account: String) -> Bool {
         if let cached = cache.withLock({ $0[account] }) { return !cached.isEmpty }
+        if let known = presence.withLock({ $0[account] }) { return known }
         var query = baseQuery(account)
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess || status == errSecItemNotFound else { return false }   // 没查成（钥匙串锁着等）：不记住
+        presence.withLock { $0[account] = status == errSecSuccess }
+        return status == errSecSuccess
     }
 
     /// 写入；空字符串表示删除
@@ -176,7 +185,7 @@ enum EngineKeychain {
     }
 }
 
-/// 引擎里不是机密的配置（Base URL、模型名、地域）：存在普通设置里（Velos 的 UserDefaults，可以在任何线程读写），读的时候不用密码。
+/// 引擎里不是机密的配置（接口地址、模型名、地域）：存在普通设置里（Velos 的 UserDefaults，可以在任何线程读写），读的时候不用密码。
 /// 2.2 及以前存在钥匙串里：第一次用到时读出来搬到设置里（这一次要允许读钥匙串），并删掉钥匙串里的那一条，之后不再碰钥匙串
 enum EngineOptions {
     /// 哪些字段算普通配置

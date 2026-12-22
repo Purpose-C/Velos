@@ -4,7 +4,8 @@ import SwiftUI
 // 设置窗口的样子：和截图工具栏同一套浅色的玻璃（见 GlassStyle.swift）。
 // - 整扇窗是一块浅色玻璃，设置分组是上面一块块鼓起来的玻璃卡片（GlassCard），按钮、开关、分段选择是小块的玻璃
 // - 选中的是一小块透明的玻璃 + 杏色的图标和字，换位置时变成透镜滑过去，不回弹；开着的开关、主按钮是杏色
-// - 每行左边标题、右边控件，不写说明文字（看不懂就改布局）
+// - 每行左边标题、右边控件，不写说明文字（看不懂就改布局）。标题自己说得清楚，分组就不用小标题
+// - 字体用系统默认的：设置里几乎都是中文，圆体没有中文字，混在一起时数字和英文会显得是另一种字
 // 注意：只装了命令行工具时没有 SwiftUI 的宏插件，不能用 @State，界面状态一律放在 ObservableObject 里。
 
 // MARK: - 配色
@@ -127,17 +128,19 @@ struct SettingsPane<Content: View>: View {
     }
 }
 
-/// 一组设置：小标题 + 圆角卡片。行与行之间的分隔线自动画（第一行上面不画）
+/// 一组设置：圆角卡片，需要时上面有小标题。行与行之间的分隔线自动画（第一行上面不画）
 struct SettingsSection<Content: View>: View {
-    let title: String
+    var title: String? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(Color.inkSecondary)
-                .padding(.leading, 8)
+            if let title {
+                Text(title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.inkSecondary)
+                    .padding(.leading, 14)
+            }
             VStack(spacing: 0) {
                 Group(subviews: content) { rows in
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -154,31 +157,30 @@ struct SettingsSection<Content: View>: View {
     }
 }
 
-/// 卡片里的一行：左边标题，右边控件。caption 只用来显示状态或出错原因，不写说明
+/// 卡片里的一行：左边标题，右边控件。caption 在下面占一整行，只用来显示状态或出错原因，不写说明
 struct SettingsRow<Accessory: View>: View {
     let title: String
     var caption: String? = nil
-    /// 从属于上一行的选项：往里缩一点
-    var indented = false
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .font(.system(size: 13))
                     .foregroundStyle(Color.ink)
-                if let caption {
-                    Text(caption)
-                        .font(.system(size: 11, design: .rounded))
-                        .foregroundStyle(Color.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                    .fixedSize()
+                Spacer(minLength: 2)
+                accessory
             }
-            Spacer(minLength: 12)
-            accessory
+            if let caption {
+                Text(caption)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(.leading, indented ? 30 : 14)
+        .padding(.leading, 14)
         .padding(.trailing, 13)
         .padding(.vertical, 9)
         .frame(minHeight: 44)
@@ -216,11 +218,10 @@ private struct GlassSwitch: NSViewRepresentable {
 struct SwitchRow: View {
     let title: String
     var caption: String? = nil
-    var indented = false
     @Binding var isOn: Bool
 
     var body: some View {
-        SettingsRow(title: title, caption: caption, indented: indented) {
+        SettingsRow(title: title, caption: caption) {
             Toggle("", isOn: $isOn).toggleStyle(GlassSwitchStyle()).labelsHidden()
         }
     }
@@ -250,7 +251,7 @@ private struct Segments: NSViewRepresentable {
     let onSelect: (Int) -> Void
 
     func makeNSView(context: Context) -> SegmentedPill {
-        let view = SegmentedPill(titles: titles, help: nil, fontSize: 12)
+        let view = SegmentedPill(titles: titles, help: nil, font: .systemFont(ofSize: 12, weight: .medium))
         view.selectedIndex = index
         return view
     }
@@ -269,7 +270,7 @@ struct CapsuleButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .medium, design: .rounded))
+            .font(.system(size: 12, weight: .medium))
             .foregroundStyle(prominent ? Color.white : Color.ink)
             .padding(.horizontal, 12)
             .frame(height: 24)

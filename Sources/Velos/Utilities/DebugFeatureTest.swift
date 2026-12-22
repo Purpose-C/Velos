@@ -21,9 +21,9 @@ enum DebugFeatureTest {
             let check = DebugUITest.Checks()
             let prefs = Preferences.shared
             // 记下会被临时修改的设置
-            let saved = (prefs.recordingCountdown, prefs.highlightClicks, prefs.recordingShowThumbnail, prefs.recordingShowsCursor,
+            let saved = (prefs.recordingCountdown, prefs.highlightClicks, prefs.clotheslineEnabled, prefs.recordingShowsCursor,
                          prefs.recordSystemAudio, prefs.recordMicrophone, prefs.showMenuBarIcon, prefs.screenshotHotkey,
-                         prefs.recordingHotkey, prefs.gifFrameRate, prefs.gifMaxWidth, prefs.clotheslineEnabled)
+                         prefs.recordingHotkey)
             Clipboard.target = NSPasteboard(name: .init("local.velos.selftest"))
             prefs.recordSystemAudio = false
             prefs.recordMicrophone = false
@@ -46,11 +46,10 @@ enum DebugFeatureTest {
             }
 
             // 恢复设置
-            (prefs.recordingCountdown, prefs.highlightClicks, prefs.recordingShowThumbnail, prefs.recordingShowsCursor,
+            (prefs.recordingCountdown, prefs.highlightClicks, prefs.clotheslineEnabled, prefs.recordingShowsCursor,
              prefs.recordSystemAudio, prefs.recordMicrophone, prefs.showMenuBarIcon) = (saved.0, saved.1, saved.2, saved.3, saved.4, saved.5, saved.6)
             _ = CaptureCoordinator.shared.setHotkey(saved.7, for: .screenshot)
             _ = CaptureCoordinator.shared.setHotkey(saved.8, for: .recording)
-            (prefs.gifFrameRate, prefs.gifMaxWidth, prefs.clotheslineEnabled) = (saved.9, saved.10, saved.11)
             Clipboard.target = .general
             check("测试修改的设置已全部恢复", prefs.screenshotHotkey == saved.7 && prefs.recordingHotkey == saved.8
                   && prefs.showMenuBarIcon == saved.6 && prefs.recordingCountdown == saved.0)
@@ -491,8 +490,7 @@ enum DebugFeatureTest {
         try? await Task.sleep(for: .milliseconds(300))
         check("倒计时中按录屏快捷键取消", manager.state == .idle)
 
-        // 3. 完整倒数 3 秒后开始录制；关闭缩略图开关，停止后不出现缩略图
-        prefs.recordingShowThumbnail = false
+        // 3. 完整倒数 3 秒后开始录制
         guard let (session3, _) = await selectRegion() else { return check("打开录屏选区", false) }
         let start = Date()
         _ = session3.overlayKeyDown(key(kVK_Return))
@@ -504,9 +502,9 @@ enum DebugFeatureTest {
         try? await Task.sleep(for: .milliseconds(800))
         CaptureCoordinator.shared.handleHotkey(.recording)
         try? await Task.sleep(for: .milliseconds(1200))
-        check("关闭「显示缩略图」后，停止录制不出现缩略图", manager.state == .idle && ThumbnailManager.shared.debugNewestVideoURL == nil)
+        check("停止录制后出现缩略图", manager.state == .idle && ThumbnailManager.shared.debugNewestVideoURL != nil)
+        ThumbnailManager.shared.debugDismissAll()
         if let url = manager.debugLastOutput { try? FileManager.default.removeItem(at: url) }
-        prefs.recordingShowThumbnail = true
 
         // 4. Enter 跳过倒计时
         guard let (session4, _) = await selectRegion() else { return check("打开录屏选区", false) }
@@ -655,8 +653,6 @@ enum DebugFeatureTest {
               pressed.map { $0.r - $0.b > 25 } ?? false)
 
         // GIF：在录屏缩略图上点「GIF」
-        prefs.gifFrameRate = .fps15
-        prefs.gifMaxWidth = .w960
         let thumbnails = ThumbnailManager.shared
         guard let view = thumbnails.debugNewestView, thumbnails.debugNewestVideoURL == video else {
             return check("录屏缩略图", false)

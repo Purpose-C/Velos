@@ -242,13 +242,13 @@ final class SegmentedPill: PanelControl {
     }
     var onSelect: ((Int) -> Void)?
     private let selection = SlidingSelection()
-    private let fontSize: CGFloat
+    private let font: NSFont
     /// 文字单独一层，盖在选中块上面
     private let labels = OverlayDrawing()
 
-    init(titles: [String], help: String?, fontSize: CGFloat = 13) {
+    init(titles: [String], help: String?, font: NSFont = roundedFont(ofSize: 13, weight: .semibold)) {
         self.titles = titles
-        self.fontSize = fontSize
+        self.font = font
         super.init(frame: .zero)
         toolTip = help
         labels.wantsLayer = true
@@ -289,7 +289,7 @@ final class SegmentedPill: PanelControl {
         for (index, title) in titles.enumerated() {
             let segment = segmentRect(index)
             let text = NSAttributedString(string: title, attributes: [
-                .font: roundedFont(ofSize: fontSize, weight: .semibold),
+                .font: font,
                 .foregroundColor: index == selectedIndex ? Palette.accentInk : Palette.ink,
             ])
             let size = text.size()

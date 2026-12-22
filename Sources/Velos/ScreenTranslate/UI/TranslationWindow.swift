@@ -72,7 +72,6 @@ final class TranslationWindow: NSObject, NSWindowDelegate {
         let size = fittingSize()
         window.setFrame(Self.placement(for: size, near: rect), display: false)
         window.minSize = CGSize(width: 340, height: 220)
-        if Preferences.shared.translateWindowPinnedByDefault { applyPinned(true) }
         // 内容变化（译文出来、原文变长）时调整高度
         changes = model.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.fitHeight() }

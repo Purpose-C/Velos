@@ -1,46 +1,59 @@
 import SwiftUI
 import Carbon.HIToolbox
 
-/// 快捷键：点击录制框后按下新的组合键；设置前检查冲突，有冲突时保留原来的快捷键并在那一行显示原因
+/// 快捷键：一行一个功能，左边区域、右边全屏。点击录制框后按下新的组合键；设置前检查冲突，有冲突时保留原来的快捷键并在那一行显示原因
 struct HotkeySettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var model = HotkeySettingsModel.shared
 
+    private static let recorderSize = CGSize(width: 126, height: 28)
+
     var body: some View {
         SettingsPane {
-            SettingsSection(title: "截图") {
-                row(.screenshot, prefs.screenshotHotkey)
-                row(.screenshotFull, prefs.screenshotFullHotkey)
+            VStack(spacing: 7) {
+                HStack(spacing: 8) {
+                    Spacer()
+                    Text("区域").frame(width: Self.recorderSize.width)
+                    Text("全屏").frame(width: Self.recorderSize.width)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Color.inkSecondary)
+                .padding(.trailing, 13)
+                SettingsSection {
+                    row([.screenshot, .screenshotFull])
+                    row([.recording, .recordingFull])
+                    row([.translate, .translateFull])
+                }
             }
-            SettingsSection(title: "录屏") {
-                row(.recording, prefs.recordingHotkey)
-                row(.recordingFull, prefs.recordingFullHotkey)
-            }
-            SettingsSection(title: "截屏翻译") {
-                row(.translate, prefs.translateHotkey)
-                row(.translateFull, prefs.translateFullHotkey)
-            }
-            SettingsSection(title: "晾衣绳") {
-                row(.clothesline, prefs.clotheslineHotkey)
+            SettingsSection {
+                row([.clothesline])
             }
         }
         .onDisappear { model.messages.removeAll() }
     }
 
-    private func rowTitle(_ action: HotkeyManager.Action) -> String {
-        if action == .clothesline { return "放下 / 收起" }
-        return action.mode == .fullscreen ? "全屏" : "区域"
-    }
-
-    private func row(_ action: HotkeyManager.Action, _ hotkey: Hotkey) -> some View {
-        SettingsRow(title: rowTitle(action), caption: model.messages[action].map { "⚠️ " + $0 }) {
+    /// 一个功能的一两个快捷键；改过的话前面多一个恢复默认
+    private func row(_ actions: [HotkeyManager.Action]) -> some View {
+        let messages = actions.compactMap { model.messages[$0] }
+        let changed = actions.filter { prefs[keyPath: $0.preferenceKeyPath] != $0.defaultHotkey }
+        return SettingsRow(title: actions[0].title, caption: messages.isEmpty ? nil : "⚠️ " + messages.joined(separator: "\n")) {
             HStack(spacing: 8) {
-                if hotkey != action.defaultHotkey {
-                    Button("恢复默认") { model.record(action.defaultHotkey, for: action) }
-                        .buttonStyle(CapsuleButtonStyle())
+                if !changed.isEmpty {
+                    Button { changed.forEach { model.record($0.defaultHotkey, for: $0) } } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.inkSecondary)
+                            .frame(width: 18, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("恢复默认")
+                    .accessibilityLabel("恢复默认")
                 }
-                HotkeyRecorder(action: action, hotkey: hotkey)
-                    .frame(width: 150, height: 28)
+                ForEach(actions, id: \.self) { action in
+                    HotkeyRecorder(action: action, hotkey: prefs[keyPath: action.preferenceKeyPath])
+                        .frame(width: Self.recorderSize.width, height: Self.recorderSize.height)
+                }
             }
         }
     }
@@ -118,7 +131,7 @@ final class HotkeyRecorderField: NSView {
 
     init(hotkey: Hotkey) {
         self.hotkey = hotkey
-        super.init(frame: CGRect(x: 0, y: 0, width: 150, height: 28))
+        super.init(frame: CGRect(x: 0, y: 0, width: 126, height: 28))
         toolTip = "点击后按下新的快捷键"
     }
 
@@ -127,7 +140,7 @@ final class HotkeyRecorderField: NSView {
     override var acceptsFirstResponder: Bool { true }
     /// 设置窗口不是焦点时，第一下点击也直接进入录制
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var intrinsicContentSize: NSSize { NSSize(width: 150, height: 28) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 126, height: 28) }
 
     override func mouseDown(with event: NSEvent) {
         if isRecording {
@@ -239,10 +252,10 @@ final class HotkeyRecorderField: NSView {
             let symbols = Hotkey.modifierSymbols(liveModifiers)
             if symbols.isEmpty {
                 let attributes: [NSAttributedString.Key: Any] = [
-                    .font: roundedFont(ofSize: 12, weight: .medium),
+                    .font: NSFont.systemFont(ofSize: 12),
                     .foregroundColor: Palette.secondaryInk,
                 ]
-                let text = "请按下快捷键…" as NSString
+                let text = "按下快捷键…" as NSString
                 let size = text.size(withAttributes: attributes)
                 text.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
                           withAttributes: attributes)
@@ -256,7 +269,7 @@ final class HotkeyRecorderField: NSView {
 
     /// 每个键画成一个小键帽；「…」是还没按下的那个键，只写字
     private func drawKeycaps(_ keys: [String], in context: CGContext) {
-        let font = roundedFont(ofSize: 12, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
         let capHeight: CGFloat = 18, gap: CGFloat = 4
         let widths = keys.map { max(capHeight, ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 10) }
         var x = (bounds.width - widths.reduce(0, +) - gap * CGFloat(keys.count - 1)) / 2

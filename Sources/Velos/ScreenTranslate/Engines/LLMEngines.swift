@@ -2,22 +2,15 @@ import Foundation
 import VelosOCRKit
 
 // 大语言模型翻译：OpenAI 兼容接口（DeepSeek、通义千问、Kimi 等，可填 Base URL、模型名、API Key）和 Anthropic Claude API。
-// 都用流式输出：译文一边生成一边显示。提示词要求只输出译文、保留格式和专有名词；可以在设置里自定义。
+// 都用流式输出：译文一边生成一边显示。提示词要求只输出译文、保留格式和专有名词。
 
 enum LLMTranslation {
-    /// 默认提示词。{target} 换成目标语言，{source} 换成原文语言
-    static let defaultPrompt = """
-    你是专业的翻译。把用户发来的文本从{source}翻译成{target}。
+    /// 提示词
+    static func systemPrompt(source: TranslateLanguage?, target: TranslateLanguage) -> String { """
+    你是专业的翻译。把用户发来的文本从\(source?.displayName ?? "原文语言")翻译成\(target.displayName)。
     只输出译文本身：不要解释，不要加引号、标题或任何前后缀。
     保留原文的段落、换行、列表和标点格式；人名、品牌、产品名、代码、网址等专有名词保持原样或使用通行译法。
-    """
-
-    static func systemPrompt(source: TranslateLanguage?, target: TranslateLanguage, custom: String) -> String {
-        let template = custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultPrompt : custom
-        return template
-            .replacingOccurrences(of: "{source}", with: source?.displayName ?? "原文语言")
-            .replacingOccurrences(of: "{target}", with: target.displayName)
-    }
+    """ }
 
     /// 流式请求：两次收到数据之间最多等 10 秒，整个回答最多 2 分钟
     static let session: URLSession = {
@@ -100,9 +93,9 @@ enum OpenAICompatible {
     }
 
     static func translate(_ q: String, _ source: TranslateLanguage?, _ target: TranslateLanguage, baseURL: String,
-                          model: String, apiKey: String, prompt: String,
+                          model: String, apiKey: String,
                           onPartial: @escaping @MainActor (String) -> Void) async throws -> String {
-        guard let url = endpoint(baseURL) else { throw EngineError.service("Base URL 无效") }
+        guard let url = endpoint(baseURL) else { throw EngineError.service("接口地址无效") }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -111,7 +104,7 @@ enum OpenAICompatible {
             "model": model,
             "stream": true,
             "messages": [
-                ["role": "system", "content": LLMTranslation.systemPrompt(source: source, target: target, custom: prompt)],
+                ["role": "system", "content": LLMTranslation.systemPrompt(source: source, target: target)],
                 ["role": "user", "content": q],
             ],
         ] as [String: Any])
@@ -142,7 +135,7 @@ enum ClaudeAPI {
     private static let fallbackModels: Set<String> = ["claude-opus-5-5", "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5-5"]
 
     static func translate(_ q: String, _ source: TranslateLanguage?, _ target: TranslateLanguage, apiKey: String,
-                          model: String, prompt: String,
+                          model: String,
                           onPartial: @escaping @MainActor (String) -> Void) async throws -> String {
         let model = model.trimmingCharacters(in: .whitespaces).isEmpty ? defaultModel : model
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
@@ -156,7 +149,7 @@ enum ClaudeAPI {
             "stream": true,
             // 翻译是简单任务：低强度思考，出结果更快
             "output_config": ["effort": "low"],
-            "system": LLMTranslation.systemPrompt(source: source, target: target, custom: prompt),
+            "system": LLMTranslation.systemPrompt(source: source, target: target),
             "messages": [["role": "user", "content": q]],
         ]
         if fallbackModels.contains(model) {

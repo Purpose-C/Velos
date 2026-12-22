@@ -28,7 +28,7 @@ import VelosOCRKit
     }
 
     private func hang(_ image: CGImage, date: Date = Date()) throws {
-        let png = try #require(ImageEncoder.encode(image, format: .png, quality: 1, scale: 2))
+        let png = try #require(ImageEncoder.encode(image, format: .png, scale: 2))
         ScreenshotHistory.write(png: png, image: image, scale: 2, date: date)
     }
 
@@ -140,7 +140,7 @@ import VelosOCRKit
 
     @Test func PNG像素和DPI不变() throws {
         let image = picture(3)
-        let data = try #require(ImageEncoder.encode(image, format: .png, quality: 1, scale: 2))
+        let data = try #require(ImageEncoder.encode(image, format: .png, scale: 2))
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         let back = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
         #expect(ScreenshotHistory.pixelHash(back) == ScreenshotHistory.pixelHash(image))

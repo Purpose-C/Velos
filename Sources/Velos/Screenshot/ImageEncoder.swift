@@ -5,11 +5,13 @@ import UniformTypeIdentifiers
 /// 图像编码与缩放（都可以在后台线程调用）。
 /// 编码时保留图像自带的色彩空间：ImageIO 会把 Display P3 / sRGB 的 ICC 配置文件写进文件，颜色不偏。
 enum ImageEncoder {
+    /// JPEG / HEIC 的压缩质量（0~1）：肉眼看不出差别，文件又小得多
+    private static let lossyQuality = 0.95
+
     /// 编码成指定格式
     /// - Parameters:
-    ///   - quality: 0~1，只对 JPEG / HEIC 有效
     ///   - scale: 每点像素数，写入 DPI（2x 为 144），让其他软件按正确的物理尺寸显示，与系统截图一致
-    static func encode(_ image: CGImage, format: ImageFormat, quality: Double, scale: CGFloat) -> Data? {
+    static func encode(_ image: CGImage, format: ImageFormat, scale: CGFloat) -> Data? {
         let type: UTType = switch format {
         case .png: .png
         case .jpeg: .jpeg
@@ -27,7 +29,7 @@ enum ImageEncoder {
             // 固定用 UP 滤波：系统默认每一行都试好几种再挑，全屏截图要慢一倍，体积只小几个百分点；像素完全一样
             properties[kCGImagePropertyPNGDictionary] = [kCGImagePropertyPNGCompressionFilter: IMAGEIO_PNG_FILTER_UP]
         } else {
-            properties[kCGImageDestinationLossyCompressionQuality] = quality
+            properties[kCGImageDestinationLossyCompressionQuality] = lossyQuality
         }
         // 切了圆角的图四角透明：PNG、HEIC 保留透明；JPEG 不支持透明，圆角外填白色。其他截图本来不透明，去掉 alpha 通道
         let output: CGImage = if hasTransparentCorner(image) {
@@ -55,7 +57,7 @@ enum ImageEncoder {
         return context.makeImage()
     }
 
-    /// 高质量缩小：用于「按 1x 保存」和缩略图（四角透明的保留透明）
+    /// 高质量缩小：用于缩略图（四角透明的保留透明）
     static func downscaled(_ image: CGImage, by factor: CGFloat) -> CGImage? {
         guard factor > 1 else { return image }
         let width = max(1, Int((CGFloat(image.width) / factor).rounded()))

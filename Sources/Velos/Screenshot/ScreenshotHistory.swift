@@ -71,7 +71,7 @@ final class ScreenshotHistory {
     func record(_ image: CGImage, scale: CGFloat, date: Date = Date()) {
         guard Preferences.shared.historyEnabled else { return }
         Task.detached(priority: .utility) {
-            guard let png = ImageEncoder.encode(image, format: .png, quality: 1, scale: scale) else { return }
+            guard let png = ImageEncoder.encode(image, format: .png, scale: scale) else { return }
             Self.write(png: png, image: image, scale: scale, date: date)
         }
     }
@@ -116,7 +116,7 @@ final class ScreenshotHistory {
     nonisolated static func thumbnail(of image: CGImage) -> Data? {
         let factor = CGFloat(max(image.width, image.height)) / CGFloat(thumbnailSize)
         return ImageEncoder.downscaled(image, by: max(1, factor)).flatMap {
-            ImageEncoder.encode($0, format: .png, quality: 1, scale: 2)
+            ImageEncoder.encode($0, format: .png, scale: 2)
         }
     }
 
@@ -376,7 +376,7 @@ final class ScreenshotHistory {
     func replace(_ entry: Entry, withContentsOf url: URL) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-              let png = ImageEncoder.encode(image, format: .png, quality: 1, scale: entry.scale) else { return }
+              let png = ImageEncoder.encode(image, format: .png, scale: entry.scale) else { return }
         Task.detached(priority: .userInitiated) {
             do {
                 try png.write(to: entry.url, options: .atomic)

@@ -152,7 +152,7 @@ final class TranslationModel: ObservableObject {
         let source = sourceLanguage, target = targetLanguage
         engineNotice = nil
         if engine != .apple {
-            translateOnline(text: sourceText, source: source, target: target, chain: fallbackChain(startingWith: engine))
+            translateOnline(text: sourceText, source: source, target: target, chain: [engine, .apple])   // 失败了改用本机的 Apple 翻译；不会把文字发给没选的那几家
             return
         }
         translateWithApple(source: source, target: target)
@@ -162,12 +162,6 @@ final class TranslationModel: ObservableObject {
     func use(_ engine: EngineID) {
         self.engine = engine
         translate()
-    }
-
-    /// 失败时依次尝试的引擎：先是选中的，再是其他已启用的在线引擎，最后是 Apple 翻译
-    private func fallbackChain(startingWith first: EngineID) -> [EngineID] {
-        let online = EngineRouting.available.filter { $0 != .apple && $0 != first }
-        return [first] + online + (first == .apple ? [] : [.apple])
     }
 
     /// 在线引擎翻译；失败就换下一个，并在译文区小字说明（换到 Apple 时走 Apple 的流程）
@@ -264,14 +258,13 @@ final class TranslationModel: ObservableObject {
                 } catch {
                     guard request == self.request else { return }
                     Log.capture.error("截屏翻译：Apple 翻译失败 \(String(describing: error), privacy: .public)")
-                    appleFailed(Self.describe(error), source: source, target: target, alreadyFellBack: keepNotice)
+                    status = .failed(Self.describe(error))
                 }
                 return
             }
             switch availability {
             case .unsupported:
-                appleFailed("Apple 翻译暂不支持「\(source.displayName) → \(target.displayName)」", source: source, target: target,
-                            alreadyFellBack: keepNotice)
+                status = .failed("Apple 翻译暂不支持「\(source.displayName) → \(target.displayName)」")
                 return
             case .supported:
                 // 没下载语言包：开始翻译时系统会弹出下载提示；把 Velos 切到前台，提示才能点
@@ -287,17 +280,6 @@ final class TranslationModel: ObservableObject {
             } else {
                 configuration = TranslationSession.Configuration(source: source.localeLanguage, target: target.localeLanguage)
             }
-        }
-    }
-
-    /// Apple 翻译失败：有启用的在线引擎就换过去，否则显示原因
-    private func appleFailed(_ reason: String, source: TranslateLanguage, target: TranslateLanguage, alreadyFellBack: Bool) {
-        let online = EngineRouting.available.filter { $0 != .apple }
-        if !alreadyFellBack, !online.isEmpty {
-            translateOnline(text: sourceText, source: source, target: target, chain: online,
-                            failures: ["Apple 翻译失败（\(reason)）"])
-        } else {
-            status = .failed(reason)
         }
     }
 

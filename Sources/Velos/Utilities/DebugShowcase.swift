@@ -301,7 +301,7 @@ enum DebugShowcase {
 
     // MARK: - 设置窗口实拍
 
-    /// 只拍设置窗口（用 ScreenCaptureKit 拍 Velos 自己的窗口，能看到真实的玻璃效果）。
+    /// 拍设置窗口，再拍编辑截图、视频预览两种窗口（用 ScreenCaptureKit 拍 Velos 自己的窗口，能看到真实的玻璃效果）。
     /// 窗口后面垫一张合成的演示桌面，玻璃透出来的只有它，不会拍到真实屏幕内容。
     /// 用法：open --env VELOS_SETTINGS_SHOTS=/输出目录 build/Velos.app（设置窗口固定是浅色）
     static func runSettingsShotsIfRequested() {
@@ -331,6 +331,17 @@ enum DebugShowcase {
                         await captureWindow(window, name: "settings-\(tab.rawValue)-bottom.png", dir: dir)
                     }
                 }
+            }
+            // 另外两种带标题栏的窗口：编辑截图、视频预览（没有真的视频，只看窗口）
+            SettingsWindowController.currentWindow?.orderOut(nil)
+            if let picture = image.cropping(to: CGRect(x: 0, y: 0, width: image.width / 2, height: image.height / 2)) {
+                AnnotationEditorWindowController.open(CapturedImage(image: picture, scale: screen.backingScaleFactor, sourceRect: .zero))
+            }
+            _ = VideoPreviewWindowController.show(dir.appendingPathComponent("演示.mp4"), videoSize: CGSize(width: 640, height: 360))
+            try? await Task.sleep(for: .milliseconds(800))
+            for (title, name) in [("编辑截图", "window-editor.png"), ("演示.mp4", "window-video.png")] {
+                guard let window = NSApp.windows.first(where: { $0.title == title && $0.isVisible }) else { continue }
+                await captureWindow(window, name: name, dir: dir)
             }
             backdrop.close()
             NSApp.terminate(nil)
@@ -436,7 +447,7 @@ enum DebugShowcase {
         }
         let samples = [layout.note, document, chart.insetBy(dx: 120, dy: 90), document.insetBy(dx: 160, dy: 140)]
         for (i, rect) in samples.enumerated() {
-            if let picture = crop(rect), let png = ImageEncoder.encode(picture, format: .png, quality: 1, scale: scale) {
+            if let picture = crop(rect), let png = ImageEncoder.encode(picture, format: .png, scale: scale) {
                 ScreenshotHistory.write(png: png, image: picture, scale: scale, date: Date().addingTimeInterval(Double(i - 20)))
             }
         }

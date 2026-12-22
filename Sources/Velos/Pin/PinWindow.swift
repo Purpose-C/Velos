@@ -445,8 +445,7 @@ final class PinView: NSView {
         NSApp.takeFront()
         defer { frontmost.restorePreviousApp() }
         guard panel.runModal() == .OK, let url = panel.url,
-              let data = ImageEncoder.encode(image, format: format, quality: Preferences.shared.jpegQuality,
-                                             scale: capture.scale) else { return }
+              let data = ImageEncoder.encode(image, format: format, scale: capture.scale) else { return }
         do {
             try data.write(to: url, options: .atomic)
         } catch {

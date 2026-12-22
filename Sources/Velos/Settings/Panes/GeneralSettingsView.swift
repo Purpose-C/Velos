@@ -1,7 +1,7 @@
 import AVFoundation
 import SwiftUI
 
-/// 通用：启动、声音、更新、权限（保存位置在「截图」「录屏」里）
+/// 通用：启动、图标、提示音、更新、权限（保存位置在「截图」「录屏」里）
 struct GeneralSettingsView: View {
     @ObservedObject private var prefs = Preferences.shared
     @ObservedObject private var permissions = PermissionManager.shared
@@ -9,7 +9,7 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         SettingsPane {
-            SettingsSection(title: "启动") {
+            SettingsSection {
                 SettingsRow(title: "登录时打开", caption: launchAtLogin.lastError) {
                     HStack(spacing: 8) {
                         if launchAtLogin.requiresApproval {
@@ -21,23 +21,20 @@ struct GeneralSettingsView: View {
                 }
                 SwitchRow(title: "菜单栏图标", isOn: $prefs.showMenuBarIcon)
                 SwitchRow(title: "程序坞图标", isOn: $prefs.showDockIcon)
-            }
-
-            SettingsSection(title: "操作") {
                 SwitchRow(title: "提示音", isOn: $prefs.soundEffects)
             }
 
-            SettingsSection(title: "更新") {
+            SettingsSection {
                 SettingsRow(title: "Velos \(UpdateChecker.currentVersion)") {
                     Button("检查更新") { UpdateChecker.shared.checkNow() }
                         .buttonStyle(CapsuleButtonStyle())
                 }
-                SwitchRow(title: "自动检查", isOn: $prefs.autoCheckUpdates)
+                SwitchRow(title: "自动检查更新", isOn: $prefs.autoCheckUpdates)
             }
 
-            SettingsSection(title: "权限") {
-                SettingsRow(title: "屏幕录制") { screenRecordingButtons }
-                SettingsRow(title: "麦克风") { microphoneButton }
+            SettingsSection {
+                SettingsRow(title: "屏幕录制权限") { screenRecordingButtons }
+                SettingsRow(title: "麦克风权限") { microphoneButton }
             }
         }
         .onAppear {

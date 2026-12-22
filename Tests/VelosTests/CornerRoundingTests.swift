@@ -41,15 +41,15 @@ import Testing
 
     @Test func PNG保留透明圆角JPEG圆角外是白色() throws {
         let rounded = try #require(ImageEncoder.rounded(Self.solid(), radius: 16))
-        let png = try #require(ImageEncoder.encode(rounded, format: .png, quality: 1, scale: 1).flatMap(Self.decode))
+        let png = try #require(ImageEncoder.encode(rounded, format: .png, scale: 1).flatMap(Self.decode))
         #expect(Self.pixel(png, 0, 0)[3] == 0)
-        let jpeg = try #require(ImageEncoder.encode(rounded, format: .jpeg, quality: 0.9, scale: 1).flatMap(Self.decode))
+        let jpeg = try #require(ImageEncoder.encode(rounded, format: .jpeg, scale: 1).flatMap(Self.decode))
         let corner = Self.pixel(jpeg, 0, 0)
         #expect(corner[3] == 255 && corner[0] > 240 && corner[1] > 240 && corner[2] > 240, "\(corner)")
     }
 
     @Test func 普通截图照旧去掉透明通道() throws {
-        let png = try #require(ImageEncoder.encode(Self.solid(), format: .png, quality: 1, scale: 1).flatMap(Self.decode))
+        let png = try #require(ImageEncoder.encode(Self.solid(), format: .png, scale: 1).flatMap(Self.decode))
         #expect([.none, .noneSkipFirst, .noneSkipLast].contains(png.alphaInfo))
     }
 

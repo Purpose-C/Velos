@@ -136,12 +136,10 @@ final class ThumbnailManager {
         entry.timer?.invalidate()
         entry.view.isBusy = true
         entry.view.setStatus("正在生成 GIF…")
-        let prefs = Preferences.shared
-        let options = GIFExporter.Options(fps: prefs.gifFrameRate.rawValue, maxWidth: prefs.gifMaxWidth.rawValue)
         let view = entry.view
         entry.exportTask = Task { [weak self, weak entry] in
             do {
-                let gif = try await GIFExporter.export(video: video, options: options) { fraction in
+                let gif = try await GIFExporter.export(video: video) { fraction in
                     Task { @MainActor in
                         if view.isBusy { view.setStatus("正在生成 GIF \(Int(fraction * 100))%") }
                     }

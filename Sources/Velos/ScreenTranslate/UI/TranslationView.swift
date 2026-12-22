@@ -168,7 +168,7 @@ struct TranslationView: View {
         }
     }
 
-    /// 引擎下拉框：显示当前引擎，可以换成其他已启用的引擎重新翻译
+    /// 引擎下拉框：显示当前引擎，可以换成其他填了 Key 的引擎重新翻译
     private var engineMenu: some View {
         GlassPopup(title: model.engine.displayName) {
             ForEach(EngineRouting.available) { engine in

@@ -5,13 +5,7 @@ struct OutputOptions {
     var copyToClipboard: Bool
     var saveToFile: Bool
     var showThumbnail: Bool
-    /// 截图被粘贴后自动收起缩略图
-    var hideThumbnailAfterPaste: Bool
     var format: ImageFormat
-    /// JPEG / HEIC 的压缩质量 0~1
-    var quality: Double
-    /// 按 1x 输出（缩小到「点」尺寸以减小体积）
-    var downscaleTo1x: Bool
     var directory: URL
     var pasteboard: NSPasteboard
     /// 记进「最近截图」
@@ -24,10 +18,7 @@ struct OutputOptions {
             copyToClipboard: prefs.screenshotCopyToClipboard,
             saveToFile: prefs.screenshotSaveToFile,
             showThumbnail: prefs.screenshotShowThumbnail,
-            hideThumbnailAfterPaste: prefs.hideThumbnailAfterPaste,
             format: prefs.imageFormat,
-            quality: prefs.jpegQuality,
-            downscaleTo1x: prefs.screenshotSaveAs1x,
             directory: SaveLocation.directory(for: .screenshot),
             pasteboard: .general,
             recordsHistory: prefs.historyEnabled
@@ -41,7 +32,7 @@ struct OutputOptions {
 /// 用户在缩略图上点「保存」或在截图界面按 ⌘S 才保存（设置里可改为每次自动保存）。
 ///
 /// 画质：
-/// - 默认以原生像素输出，不缩放、不压缩（PNG 无损）
+/// - 以原生像素输出，不缩放、不压缩（PNG 无损）
 /// - 文件里写入色彩配置文件（Display P3 或 sRGB）和 DPI
 /// - 剪贴板始终放 PNG（无损），格式设置只影响保存的文件
 @MainActor
@@ -61,10 +52,8 @@ enum ScreenshotOutput {
             options.pasteboard = NSPasteboard(name: .init("local.velos.selftest"))
             options.copyToClipboard = true
             options.showThumbnail = true
-            options.hideThumbnailAfterPaste = true
             options.saveToFile = false
             options.format = .png
-            options.downscaleTo1x = false
         }
         if let dryRunDirectory { options.directory = dryRunDirectory }
         #endif
@@ -98,7 +87,7 @@ enum ScreenshotOutput {
 
         // 截图一被粘贴（有程序来读剪贴板），对应的缩略图就完成了使命，自动收起。
         // 弱引用：剪贴板内容可能保留很久，不能因此一直占着这张截图的内存
-        let onPaste: (() -> Void)? = options.showThumbnail && options.hideThumbnailAfterPaste
+        let onPaste: (() -> Void)? = options.showThumbnail
             ? { [weak capture] in
                 guard let capture else { return }
                 Log.capture.notice("截图已被粘贴，收起缩略图")
@@ -113,13 +102,13 @@ enum ScreenshotOutput {
             let result = encodeAndSave(image, scale: scale, fileName: fileName, options: options)
             // 先放进剪贴板：截完马上就能粘贴，不用等写历史
             await MainActor.run {
-                if let png = result.png {
+                if options.copyToClipboard, let png = result.png {
                     ClipboardWriter.write(png: png, to: options.pasteboard, onFirstRead: onPaste)
                     Log.capture.notice("已复制到剪贴板（PNG，\(png.count / 1024) KB）")
                 }
                 // 有了原生分辨率的无损 PNG，缩略图就不必再保留十几 MB 的未压缩图像
-                if let native = result.nativePNG {
-                    capture.adoptNativePNG(native)
+                if let png = result.png {
+                    capture.adoptNativePNG(png)
                 }
                 if let url = result.fileURL {
                     capture.fileURL = url
@@ -127,7 +116,7 @@ enum ScreenshotOutput {
                 }
             }
             // 最近截图：存原生分辨率的无损 PNG（已经编码过就直接用）
-            if options.recordsHistory, let png = result.nativePNG ?? ImageEncoder.encode(image, format: .png, quality: 1, scale: scale) {
+            if options.recordsHistory, let png = result.png ?? ImageEncoder.encode(image, format: .png, scale: scale) {
                 // 先记下存成了哪个文件，再挂上绳（挂上时绳子就知道它存过了）
                 if let url = result.fileURL { ScreenshotHistory.noteSaved(url, image: image) }
                 ScreenshotHistory.write(png: png, image: image, scale: scale, date: date)
@@ -137,7 +126,7 @@ enum ScreenshotOutput {
     }
 
     /// 把一张已有的截图保存到文件（缩略图上的「保存」按钮）。
-    /// 使用当前设置的格式、质量、1x 选项和保存文件夹；已经保存过则不重复保存。
+    /// 使用当前设置的格式和保存文件夹；已经保存过则不重复保存。
     /// - Parameter onSaved: 存好后（主线程）告诉调用的一方存成了哪个文件
     static func save(_ capture: CapturedImage, onSaved: ((URL) -> Void)? = nil) {
         guard capture.fileURL == nil, !capture.isSaving, let image = capture.image else { return }
@@ -167,41 +156,27 @@ enum ScreenshotOutput {
     nonisolated private static let saveLock = NSLock()
 
     private struct EncodeResult {
-        /// 放进剪贴板的 PNG（可能是 1x 的）
+        /// 原生分辨率的无损 PNG（要复制，或保存的格式就是 PNG 时才有）
         var png: Data?
-        /// 原生分辨率的无损 PNG（如果顺带编码出来了）
-        var nativePNG: Data?
         var fileURL: URL?
         var error: String?
     }
 
-    /// 后台执行：按需缩小到 1x，编码 PNG（剪贴板）和设置的格式（文件），写入文件
+    /// 后台执行：编码 PNG（剪贴板）和设置的格式（文件），写入文件
     nonisolated private static func encodeAndSave(_ image: CGImage, scale: CGFloat, fileName: String,
                                                   options: OutputOptions) -> EncodeResult {
         var result = EncodeResult()
-        var output = image
-        var outputScale = scale
-        if options.downscaleTo1x, scale > 1, let small = ImageEncoder.downscaled(image, by: scale) {
-            output = small
-            outputScale = 1
-        }
-
-        let isNative = output === image
-        if options.copyToClipboard {
-            result.png = ImageEncoder.encode(output, format: .png, quality: 1, scale: outputScale)
-            if result.png == nil { result.error = "PNG 编码失败，未能复制到剪贴板。" }
-            if isNative { result.nativePNG = result.png }
+        // 保存格式也是 PNG 时和剪贴板用同一份，不重复编码
+        if options.copyToClipboard || (options.saveToFile && options.format == .png) {
+            result.png = ImageEncoder.encode(image, format: .png, scale: scale)
+            if result.png == nil, options.copyToClipboard { result.error = "PNG 编码失败，未能复制到剪贴板。" }
         }
 
         if options.saveToFile {
-            // 保存格式也是 PNG 时直接复用，不重复编码
-            let data = (options.format == .png ? result.png : nil)
-                ?? ImageEncoder.encode(output, format: options.format, quality: options.quality, scale: outputScale)
-            guard let data else {
+            guard let data = options.format == .png ? result.png : ImageEncoder.encode(image, format: options.format, scale: scale) else {
                 result.error = "\(options.format.title) 编码失败，截图未保存。"
                 return result
             }
-            if isNative, options.format == .png { result.nativePNG = data }
             do {
                 try FileManager.default.createDirectory(at: options.directory, withIntermediateDirectories: true)
                 // 几张同时存时文件名一样（同一秒）：找空名字和写文件要一口气做完，不然会互相覆盖

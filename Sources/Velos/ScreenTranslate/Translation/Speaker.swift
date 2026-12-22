@@ -32,7 +32,6 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         guard !wasSpeakingThis, !trimmed.isEmpty else { return }
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = voice()
-        utterance.rate = Float(Preferences.shared.speechRate)
         speakingID = id
         synthesizer.speak(utterance)
     }

@@ -660,12 +660,6 @@ enum DebugUITest {
             first.debugPressEscape()
             check("钉住的窗口按 Esc 也关闭", !first.isVisible && controller.debugPinned.isEmpty)
         }
-        let savedPinned = Preferences.shared.translateWindowPinnedByDefault
-        Preferences.shared.translateWindowPinnedByDefault = true
-        if let window = await translateText() {
-            check("设置「默认钉住」后新窗口直接钉住", window.model.isPinned && controller.debugPinned.contains { $0 === window })
-        }
-        Preferences.shared.translateWindowPinnedByDefault = savedPinned
         controller.debugCloseAll()
 
         // 取消
@@ -864,10 +858,9 @@ enum DebugUITest {
 
         // 默认引擎（有道）失败 → 自动换到下一个（Apple 翻译，自测里是假的），译文区说明
         let prefs = Preferences.shared
-        let savedEnabled = prefs.enabledEngines, savedDefault = prefs.defaultEngine
-        prefs.enabledEngines = ["youdao"]
+        let savedDefault = prefs.defaultEngine
         prefs.defaultEngine = "youdao"
-        check("启用并填了 Key 的引擎可以选为默认", EngineRouting.available == [.apple, .youdao] && EngineRouting.preferred == .youdao)
+        check("填了 Key 的引擎选上就能用", EngineRouting.available.contains(.youdao) && EngineRouting.preferred == .youdao)
         EngineID.debugOnline = { engine, _ in throw EngineError.quotaExceeded }
         let model = TranslationModel(result: OCRResult(text: "Hello world", language: .english, confidence: 1, lines: []),
                                      recognitionTime: .milliseconds(100))
@@ -888,7 +881,6 @@ enum DebugUITest {
 
         // 结果窗口的设置：默认目标语言、自动复制译文
         let savedTarget = prefs.defaultTargetLanguage, savedAutoCopy = prefs.translateAutoCopy
-        prefs.enabledEngines = []
         prefs.defaultEngine = "apple"
         prefs.defaultTargetLanguage = "ja"
         let english = TranslationModel(result: OCRResult(text: "Good morning", language: .english, confidence: 1, lines: []),
@@ -915,7 +907,6 @@ enum DebugUITest {
         prefs.translateAutoCopy = savedAutoCopy
 
         // 恢复
-        prefs.enabledEngines = savedEnabled
         prefs.defaultEngine = savedDefault
         for (key, value) in saved { EngineID.youdao.setCredential(value, for: key) }
         EngineKeychain.forgetCached()
@@ -924,10 +915,8 @@ enum DebugUITest {
 
     /// 大模型翻译：提示词、Base URL、流式解析、请求头（用假的服务端，不联网）
     private static func runLLMChecks(check: Checks) async {
-        let prompt = LLMTranslation.systemPrompt(source: .english, target: .simplifiedChinese, custom: "")
+        let prompt = LLMTranslation.systemPrompt(source: .english, target: .simplifiedChinese)
         check("大模型默认提示词：只输出译文、填入语言", prompt.contains("从英语翻译成简体中文") && prompt.contains("只输出译文"))
-        check("自定义提示词替换 {source} {target}",
-              LLMTranslation.systemPrompt(source: .japanese, target: .english, custom: "把{source}译成{target}") == "把日语译成英语")
         check("Base URL 自动补全 /chat/completions",
               OpenAICompatible.endpoint("https://api.deepseek.com/v1/")?.absoluteString == "https://api.deepseek.com/v1/chat/completions"
               && OpenAICompatible.endpoint("https://x.test/v1/chat/completions")?.absoluteString == "https://x.test/v1/chat/completions"
@@ -936,7 +925,7 @@ enum DebugUITest {
         LLMTranslation.debugProtocol = MockLLMServer.self
         var partials: [String] = []
         let claude = try? await ClaudeAPI.translate("Hello, world.", .english, .simplifiedChinese, apiKey: "sk-test",
-                                                    model: "", prompt: "") { partials.append($0) }
+                                                    model: "") { partials.append($0) }
         try? await Task.sleep(for: .milliseconds(100))
         let claudeRequest = MockLLMServer.lastRequest
         check("Claude：流式输出拼成完整译文", claude == "你好，世界。", String(describing: claude))
@@ -949,15 +938,14 @@ enum DebugUITest {
               && (body?["output_config"] as? [String: Any])?["effort"] as? String == "low" && body?["stream"] as? Bool == true
               && body?["temperature"] == nil, String(describing: body))
         let haiku = try? await ClaudeAPI.translate("Hello", .english, .simplifiedChinese, apiKey: "sk-test",
-                                                   model: "claude-haiku-5-5", prompt: "") { _ in }
+                                                   model: "claude-haiku-5-5") { _ in }
         let haikuBody = MockLLMServer.lastRequest?.body.flatMap { EngineHTTP.json($0) }
         check("不支持拒答回退的模型不带 fallbacks", haiku != nil && haikuBody?["fallbacks"] == nil
               && MockLLMServer.lastRequest?.headers["anthropic-beta"] == nil)
 
         partials = []
         let openAI = try? await OpenAICompatible.translate("Hello, world.", .english, .simplifiedChinese,
-                                                          baseURL: "https://llm.test/v1", model: "test-model", apiKey: "sk-o",
-                                                          prompt: "") { partials.append($0) }
+                                                          baseURL: "https://llm.test/v1", model: "test-model", apiKey: "sk-o") { partials.append($0) }
         try? await Task.sleep(for: .milliseconds(100))
         let openAIBody = MockLLMServer.lastRequest?.body.flatMap { EngineHTTP.json($0) }
         check("OpenAI 兼容：流式拼接、[DONE] 结束", openAI == "你好，世界。" && partials.count >= 2, String(describing: openAI))
@@ -966,14 +954,14 @@ enum DebugUITest {
               && ((openAIBody?["messages"] as? [[String: Any]])?.first?["content"] as? String)?.contains("只输出译文") == true)
 
         do {
-            _ = try await ClaudeAPI.translate("Hello", .english, .simplifiedChinese, apiKey: "bad", model: "", prompt: "") { _ in }
+            _ = try await ClaudeAPI.translate("Hello", .english, .simplifiedChinese, apiKey: "bad", model: "") { _ in }
             check("Key 无效时给出简短原因", false)
         } catch {
             check("Key 无效时给出简短原因", (error as? EngineError) == .invalidKey, "\(error)")
         }
         do {
             _ = try await OpenAICompatible.translate("Hello", .english, .simplifiedChinese, baseURL: "https://quota.test",
-                                                     model: "m", apiKey: "k", prompt: "") { _ in }
+                                                     model: "m", apiKey: "k") { _ in }
             check("额度用完（429 insufficient_quota）", false)
         } catch {
             check("额度用完（429 insufficient_quota）", (error as? EngineError) == .quotaExceeded, "\(error)")
@@ -1294,7 +1282,7 @@ enum DebugUITest {
             for i in 0..<ScreenshotHistory.retention + 2 {
                 // 每张大小不同：像素完全一样的图只挂一次
                 let image = DebugUITest.tinyImage(width: 20 + i, height: 20)
-                if let png = ImageEncoder.encode(image, format: .png, quality: 1, scale: 1) {
+                if let png = ImageEncoder.encode(image, format: .png, scale: 1) {
                     ScreenshotHistory.write(png: png, image: image, scale: 1, date: Date().addingTimeInterval(Double(i)))
                 }
             }
@@ -1323,7 +1311,7 @@ enum DebugUITest {
         // 挂上 3 张
         for (i, size) in [(160, 100), (100, 160), (240, 120)].enumerated() {
             let image = tinyImage(width: size.0 * 2, height: size.1 * 2)
-            if let png = ImageEncoder.encode(image, format: .png, quality: 1, scale: 2) {
+            if let png = ImageEncoder.encode(image, format: .png, scale: 2) {
                 ScreenshotHistory.write(png: png, image: image, scale: 2, date: Date().addingTimeInterval(Double(i)))
             }
         }
@@ -1940,7 +1928,7 @@ enum DebugUITest {
 
     private static func centerPixel(of image: CGImage) -> (r: UInt8, g: UInt8, b: UInt8)? {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("velos-center.png")
-        guard let data = ImageEncoder.encode(image, format: .png, quality: 1, scale: 1) else { return nil }
+        guard let data = ImageEncoder.encode(image, format: .png, scale: 1) else { return nil }
         try? data.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         return pixel(in: url, x: image.width / 2, y: image.height / 2)
@@ -1971,7 +1959,7 @@ enum DebugUITest {
         guard let image = ctx.makeImage() else { return }
 
         for format in [ImageFormat.jpeg, .heic, .png] {
-            let info = imageInfo(ImageEncoder.encode(image, format: format, quality: 0.95, scale: 2))
+            let info = imageInfo(ImageEncoder.encode(image, format: format, scale: 2))
             check("\(format.title) 编码：尺寸、P3 配置文件、DPI 144",
                   info?.size == CGSize(width: 400, height: 300) && info?.profile?.contains("P3") == true && info?.dpi == 144,
                   "得到 \(String(describing: info))")
@@ -2401,8 +2389,8 @@ enum DebugRecordingTest {
         let videoRange = (try? await track?.load(.timeRange)) ?? .zero
         let expectedSize = CGSize(width: CGFloat(Int(200 * scale) & ~1), height: CGFloat(Int(150 * scale) & ~1))
         check("MP4 为原生像素尺寸", size == expectedSize, "期望 \(expectedSize)，得到 \(size)")
-        let expectedCodec = Preferences.shared.videoCodec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
-        check("编码与设置一致（\(Preferences.shared.videoCodec == .hevc ? "HEVC" : "H.264")）", codec == expectedCodec)
+        let usesHEVC = Preferences.shared.recordingResolution.usesHEVC
+        check("编码跟着画质定（\(usesHEVC ? "HEVC" : "H.264")）", codec == (usesHEVC ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264))
         check("写入色彩信息", primaries != "无", primaries)
         check("暂停的 1.5 秒不在视频里（从按 Enter 起经过 \(String(format: "%.1f", wallDuration)) 秒，视频 \(String(format: "%.2f", duration)) 秒）",
               duration < wallDuration - 1.2 && abs(duration - elapsedBeforeStop) < 0.3, "计时 \(elapsedBeforeStop) 秒")
@@ -2521,7 +2509,7 @@ enum DebugRecordingTest {
                 return peak
             }
             let gifStart = Date()
-            let gif = try? await GIFExporter.export(video: url, options: .init(fps: 15, maxWidth: 960)) { _ in }
+            let gif = try? await GIFExporter.export(video: url) { _ in }
             let gifTime = Date().timeIntervalSince(gifStart)
             sampler.cancel()
             let gifPeak = await sampler.value

@@ -345,18 +345,14 @@ final class ScreenshotSession: OverlayEventHandler {
         }
     }
 
-    /// 按窗口形状截的窗口：区域模式下截的正好是一整个 App 窗口（悬停或单击选中、没调整过），设置里开着「窗口圆角」或「窗口阴影」。
+    /// 按窗口形状截的窗口：区域模式下截的正好是一整个 App 窗口（悬停或单击选中、没调整过）。
     /// 框选的区域、全屏、露出屏幕外的窗口都不算，照样是直角
     private var shapedWindow: DetectedWindow? {
-        guard purpose == .screenshot, mode == .region, Self.windowCornersEnabled || Self.windowShadowEnabled else { return nil }
-        return selector.targetWindow
-    }
-
-    static var windowCornersEnabled: Bool {
+        guard purpose == .screenshot, mode == .region else { return nil }
         #if DEBUG
-        if let debugWindowShadow { return debugWindowShadow }
+        if Self.debugWindowShadow == false { return nil }
         #endif
-        return Preferences.shared.windowCorners
+        return selector.targetWindow
     }
 
     static var windowShadowEnabled: Bool {
@@ -782,7 +778,7 @@ final class ScreenshotSession: OverlayEventHandler {
     // MARK: - 调试
 
     #if DEBUG
-    /// 自测：不按设置，固定开 / 关窗口阴影（nil 按设置）
+    /// 自测：true 固定带阴影，false 连圆角也不切、照样是直角（nil 按设置）
     static var debugWindowShadow: Bool?
     var debugUsesWindowShape: Bool { usesWindowShape }
     var debugSelector: RegionSelector { selector }

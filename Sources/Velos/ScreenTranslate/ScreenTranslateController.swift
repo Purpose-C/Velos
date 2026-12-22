@@ -79,18 +79,6 @@ final class ScreenTranslateController {
         }
     }
 
-    /// 按设置生成识别参数：智能排版、二维码、OCR 优先语言（排在系统语言前面）
-    static var recognitionOptions: TextRecognizer.Options {
-        let prefs = Preferences.shared
-        var options = TextRecognizer.Options()
-        options.smartLayout = prefs.ocrSmartLayout
-        options.detectsQRCodes = prefs.ocrDetectsQRCodes
-        if let preferred = TranslateLanguage(rawValue: prefs.ocrPreferredLanguage) {
-            options.preferredLanguages = [preferred] + TranslateLanguage.systemPreferred.filter { $0 != preferred }
-        }
-        return options
-    }
-
     /// 预热用的小图：白底黑字「Velos 截屏」
     private nonisolated static func warmUpImage() -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -150,7 +138,7 @@ final class ScreenTranslateController {
         task = Task { @MainActor [weak window] in
             defer { slowNotice.cancel() }
             do {
-                let result = try await OCRClient.shared.recognize(crop.image, pointSize: pointSize, options: Self.recognitionOptions)
+                let result = try await OCRClient.shared.recognize(crop.image, pointSize: pointSize, options: TextRecognizer.Options())
                 guard !Task.isCancelled else { return }
                 let elapsed = ContinuousClock.now - started
                 Log.capture.notice("截屏翻译：识别完成，耗时 \(elapsed.formatted(.units(allowed: [.milliseconds])), privacy: .public)，\(result.text.count) 字，语言 \(result.language?.rawValue ?? "?", privacy: .public)")

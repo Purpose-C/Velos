@@ -22,8 +22,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         let pixelHeight: Int
         let fps: Int
         let showsCursor: Bool
-        let codec: VideoCodec
-        let quality: VideoQuality
+        /// 决定编码和码率
+        let resolution: RecordingResolution
         /// 广色域屏用 Display P3，否则 sRGB
         let isWideGamut: Bool
         let capturesSystemAudio: Bool
@@ -96,20 +96,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
     // MARK: - 编码参数
 
-    /// 视频码率：按「每像素每帧多少比特」计算，偏高画质，保证文字和代码边缘清晰
+    /// 视频码率：按「每像素每帧多少比特」计算
     static func bitRate(for settings: Settings) -> Int {
         let pixelsPerSecond = Double(settings.pixelWidth * settings.pixelHeight * settings.fps)
-        let bitsPerPixel: Double = switch (settings.codec, settings.quality) {
-        case (.hevc, .high): 0.07
-        case (.hevc, .ultra): 0.14
-        case (.h264, .high): 0.11
-        case (.h264, .ultra): 0.22
-        }
-        return Int(min(max(pixelsPerSecond * bitsPerPixel, 4_000_000), 160_000_000))
+        return Int(min(max(pixelsPerSecond * settings.resolution.bitsPerPixel, 4_000_000), 160_000_000))
     }
 
     private static func videoSettings(for settings: Settings) -> [String: Any] {
-        let isHEVC = settings.codec == .hevc
+        let isHEVC = settings.resolution.usesHEVC
         var compression: [String: Any] = [
             AVVideoAverageBitRateKey: bitRate(for: settings),
             AVVideoExpectedSourceFrameRateKey: settings.fps,

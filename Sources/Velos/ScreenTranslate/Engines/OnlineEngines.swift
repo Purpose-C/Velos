@@ -17,12 +17,12 @@ enum EngineID: String, CaseIterable, Identifiable, Sendable {
         case .baidu: "百度翻译"
         case .tencent: "腾讯翻译君"
         case .volcengine: "火山翻译"
-        case .openAI: "大模型（OpenAI 兼容）"
+        case .openAI: "大模型"
         case .claude: "Claude"
         }
     }
 
-    /// 大语言模型翻译（流式输出、可自定义提示词）
+    /// 大语言模型翻译（流式输出）
     var isLLM: Bool { self == .openAI || self == .claude }
 
     /// 需要填写的字段（Key、ID 存在钥匙串里；地址、模型名、地域存在普通设置里，见 EngineOptions）
@@ -38,7 +38,7 @@ enum EngineID: String, CaseIterable, Identifiable, Sendable {
         case .apple: []
         case .youdao: [.init(key: "appKey", label: "应用 ID", placeholder: "appKey", secret: false),
                        .init(key: "appSecret", label: "应用密钥", placeholder: "appSecret", secret: true)]
-        case .deepl: [.init(key: "authKey", label: "API Key", placeholder: "Free 版的 Key 以 :fx 结尾", secret: true)]
+        case .deepl: [.init(key: "authKey", label: "Key", placeholder: "Free 版的 Key 以 :fx 结尾", secret: true)]
         case .azure: [.init(key: "key", label: "密钥", placeholder: "Ocp-Apim-Subscription-Key", secret: true),
                       .init(key: "region", label: "区域", placeholder: "例如 eastasia（全局资源留空）", secret: false)]
         case .baidu: [.init(key: "appid", label: "APP ID", placeholder: "appid", secret: false),
@@ -48,10 +48,10 @@ enum EngineID: String, CaseIterable, Identifiable, Sendable {
                         .init(key: "region", label: "地域", placeholder: "默认 ap-guangzhou", secret: false)]
         case .volcengine: [.init(key: "accessKeyId", label: "Access Key ID", placeholder: "AKLT…", secret: false),
                            .init(key: "secretAccessKey", label: "Secret Access Key", placeholder: "Secret Access Key", secret: true)]
-        case .openAI: [.init(key: "baseURL", label: "Base URL", placeholder: "例如 https://open.bigmodel.cn/api/paas/v4", secret: false),
+        case .openAI: [.init(key: "baseURL", label: "接口地址", placeholder: "例如 https://open.bigmodel.cn/api/paas/v4", secret: false),
                        .init(key: "model", label: "模型", placeholder: "例如 glm-4-flash、deepseek-chat、qwen-plus", secret: false),
-                       .init(key: "apiKey", label: "API Key", placeholder: "sk-…", secret: true)]
-        case .claude: [.init(key: "apiKey", label: "API Key", placeholder: "sk-ant-…", secret: true),
+                       .init(key: "apiKey", label: "Key", placeholder: "sk-…", secret: true)]
+        case .claude: [.init(key: "apiKey", label: "Key", placeholder: "sk-ant-…", secret: true),
                        .init(key: "model", label: "模型", placeholder: "默认 \(ClaudeAPI.defaultModel)", secret: false)]
         }
     }
@@ -119,9 +119,9 @@ enum EngineID: String, CaseIterable, Identifiable, Sendable {
                                                          secretKey: credential("secretAccessKey"))
         case .openAI: try await OpenAICompatible.translate(text, source, target, baseURL: credential("baseURL"),
                                                            model: credential("model"), apiKey: credential("apiKey"),
-                                                           prompt: await Preferences.shared.llmPrompt, onPartial: onPartial)
+                                                           onPartial: onPartial)
         case .claude: try await ClaudeAPI.translate(text, source, target, apiKey: credential("apiKey"), model: credential("model"),
-                                                    prompt: await Preferences.shared.llmPrompt, onPartial: onPartial)
+                                                    onPartial: onPartial)
         case .apple: ""
         }
         let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,15 +133,12 @@ enum EngineID: String, CaseIterable, Identifiable, Sendable {
 /// 哪些引擎可用、默认用哪个
 @MainActor
 enum EngineRouting {
-    /// 可用的引擎：Apple 翻译 + 已启用并填了 Key 的在线引擎
-    static var available: [EngineID] {
-        let enabled = Set(Preferences.shared.enabledEngines)
-        return EngineID.allCases.filter { $0 == .apple || (enabled.contains($0.rawValue) && $0.hasCredentials) }
-    }
+    /// 结果窗口里可以换的引擎：Apple 翻译 + 填了 Key 的在线引擎
+    static var available: [EngineID] { EngineID.allCases.filter { $0 == .apple || $0.hasCredentials } }
 
-    /// 默认引擎（设置里选的；它不可用时用 Apple 翻译）
-    static var preferred: EngineID {
-        let chosen = EngineID(rawValue: Preferences.shared.defaultEngine) ?? .apple
-        return available.contains(chosen) ? chosen : .apple
-    }
+    /// 设置里选的引擎（可能还没填 Key）
+    static var chosen: EngineID { EngineID(rawValue: Preferences.shared.defaultEngine) ?? .apple }
+
+    /// 实际用的引擎：设置里选的；它还没填 Key 时用 Apple 翻译
+    static var preferred: EngineID { chosen.hasCredentials ? chosen : .apple }
 }

@@ -17,11 +17,35 @@ enum ImageFormat: String, CaseIterable, Identifiable {
     var fileExtension: String { self == .jpeg ? "jpg" : rawValue }
 }
 
-/// 录屏分辨率
+/// 录屏画质：按分辨率分档。编码和码率跟着分辨率定，不另外给选项
 enum RecordingResolution: String, CaseIterable, Identifiable {
-    case native, p1080
+    case p1080, p1440, native
     var id: Self { self }
-    var title: String { self == .native ? "原生分辨率" : "1080p" }
+    var title: String {
+        switch self {
+        case .p1080: "1080p"
+        case .p1440: "2K"
+        case .native: "原始"
+        }
+    }
+
+    /// 1080p 用 H.264（多半是发给别人看的，什么设备都能放）；更大的用 HEVC（同样清楚，文件小一半）
+    var usesHEVC: Bool { self != .p1080 }
+    /// 每像素每帧多少比特。偏高，保证文字和代码的边缘清楚
+    var bitsPerPixel: Double { usesHEVC ? 0.14 : 0.11 }
+
+    /// 录多大（像素，偶数）：超过这一档的按比例缩小，不放大。竖着的区域按竖着的 1080×1920 算
+    func size(fitting width: Int, _ height: Int) -> (width: Int, height: Int) {
+        let limit: (long: Double, short: Double)? = switch self {
+        case .p1080: (1920, 1080)
+        case .p1440: (2560, 1440)
+        case .native: nil
+        }
+        var factor = 1.0
+        if let limit { factor = min(1, limit.long / Double(max(width, height)), limit.short / Double(min(width, height))) }
+        func even(_ value: Int) -> Int { max(Int((Double(value) * factor).rounded()) & ~1, 2) }
+        return (even(width), even(height))
+    }
 }
 
 /// 录屏帧率
@@ -29,34 +53,6 @@ enum RecordingFrameRate: Int, CaseIterable, Identifiable {
     case fps60 = 60, fps30 = 30
     var id: Self { self }
     var title: String { "\(rawValue) fps" }
-}
-
-/// 视频编码
-enum VideoCodec: String, CaseIterable, Identifiable {
-    case hevc, h264
-    var id: Self { self }
-    var title: String { self == .hevc ? "HEVC（画质高、体积小）" : "H.264（兼容性更好）" }
-}
-
-/// GIF 帧率
-enum GIFFrameRate: Int, CaseIterable, Identifiable {
-    case fps10 = 10, fps15 = 15, fps20 = 20
-    var id: Self { self }
-    var title: String { "\(rawValue) fps" }
-}
-
-/// GIF 最大宽度（像素）；0 表示与视频相同
-enum GIFMaxWidth: Int, CaseIterable, Identifiable {
-    case original = 0, w1280 = 1280, w960 = 960, w640 = 640
-    var id: Self { self }
-    var title: String { self == .original ? "与视频同宽" : "最宽 \(rawValue) 像素" }
-}
-
-/// 录屏画质档位（决定码率系数）
-enum VideoQuality: String, CaseIterable, Identifiable {
-    case high, ultra
-    var id: Self { self }
-    var title: String { self == .high ? "高" : "极高" }
 }
 
 // MARK: - 设置
@@ -72,19 +68,16 @@ final class Preferences: ObservableObject {
         case autoCheckUpdates, soundEffects
         case showMenuBarIcon, showDockIcon, screenshotDirectoryPath, recordingDirectoryPath, hasCompletedOnboarding
         case hasOfferedLanguagePacks
-        case imageFormat, jpegQuality, screenshotIncludesCursor, screenshotSaveAs1x, screenshotCornerRadius
-        case screenshotCopyToClipboard, screenshotSaveToFile, screenshotShowThumbnail, hideThumbnailAfterPaste
-        case recordingResolution, recordingFrameRate, videoCodec, videoQuality
+        case imageFormat, screenshotIncludesCursor, screenshotCornerRadius
+        case screenshotCopyToClipboard, screenshotSaveToFile, screenshotShowThumbnail
+        case recordingResolution, recordingFrameRate
         case recordSystemAudio, recordMicrophone, microphoneDeviceID, recordingShowsCursor
-        case recordingCountdown, highlightClicks, recordingShowThumbnail
-        case gifFrameRate, gifMaxWidth
+        case recordingCountdown, highlightClicks
         case screenshotHotkey, recordingHotkey, translateHotkey
         case screenshotFullHotkey, recordingFullHotkey, translateFullHotkey
-        case windowShadow, windowCorners
+        case windowShadow
         case clotheslineHotkey, clotheslineEnabled, clotheslineHover, clotheslineKeep
-        case ocrSmartLayout, ocrDetectsQRCodes, ocrPreferredLanguage, translateWindowPinnedByDefault
-        case enabledEngines, defaultEngine, llmPrompt
-        case defaultTargetLanguage, translateAutoCopy, speechRate
+        case defaultEngine, defaultTargetLanguage, translateAutoCopy
     }
 
     // MARK: 通用
@@ -102,21 +95,14 @@ final class Preferences: ObservableObject {
 
     // MARK: 截图
     @Published var imageFormat: ImageFormat { didSet { Self.save(imageFormat.rawValue, .imageFormat) } }
-    /// JPEG 压缩质量 0~1
-    @Published var jpegQuality: Double { didSet { Self.save(jpegQuality, .jpegQuality) } }
     @Published var screenshotIncludesCursor: Bool { didSet { Self.save(screenshotIncludesCursor, .screenshotIncludesCursor) } }
-    @Published var screenshotSaveAs1x: Bool { didSet { Self.save(screenshotSaveAs1x, .screenshotSaveAs1x) } }
     /// 截图的圆角（点，0 是直角）：在截图界面选区左上角的拉条上调，记住上次的大小
     @Published var screenshotCornerRadius: Double { didSet { Self.save(screenshotCornerRadius, .screenshotCornerRadius) } }
     @Published var screenshotCopyToClipboard: Bool { didSet { Self.save(screenshotCopyToClipboard, .screenshotCopyToClipboard) } }
     @Published var screenshotSaveToFile: Bool { didSet { Self.save(screenshotSaveToFile, .screenshotSaveToFile) } }
     @Published var screenshotShowThumbnail: Bool { didSet { Self.save(screenshotShowThumbnail, .screenshotShowThumbnail) } }
-    /// 截图被粘贴后自动收起缩略图
-    @Published var hideThumbnailAfterPaste: Bool { didSet { Self.save(hideThumbnailAfterPaste, .hideThumbnailAfterPaste) } }
     /// 单击（或悬停）选中整个窗口截图时，保留窗口的圆角和阴影（和系统截图一样，四周透明）
     @Published var windowShadow: Bool { didSet { Self.save(windowShadow, .windowShadow) } }
-    /// 单击（或悬停）选中整个窗口截图时，按窗口的圆角切掉四个角（角外透明）；框选的区域照样是直角
-    @Published var windowCorners: Bool { didSet { Self.save(windowCorners, .windowCorners) } }
     /// 保留最近的截图（晾衣绳上挂的东西）：就是「使用晾衣绳」，关掉晾衣绳时清空
     var historyEnabled: Bool { clotheslineEnabled }
     /// 晾衣绳：最近的截图挂在屏幕顶上（数据就是「最近截图」）
@@ -129,8 +115,6 @@ final class Preferences: ObservableObject {
     // MARK: 录屏
     @Published var recordingResolution: RecordingResolution { didSet { Self.save(recordingResolution.rawValue, .recordingResolution) } }
     @Published var recordingFrameRate: RecordingFrameRate { didSet { Self.save(recordingFrameRate.rawValue, .recordingFrameRate) } }
-    @Published var videoCodec: VideoCodec { didSet { Self.save(videoCodec.rawValue, .videoCodec) } }
-    @Published var videoQuality: VideoQuality { didSet { Self.save(videoQuality.rawValue, .videoQuality) } }
     /// 以下几项同时也是录制选项条的「上次选择」
     @Published var recordSystemAudio: Bool { didSet { Self.save(recordSystemAudio, .recordSystemAudio) } }
     @Published var recordMicrophone: Bool { didSet { Self.save(recordMicrophone, .recordMicrophone) } }
@@ -139,32 +123,14 @@ final class Preferences: ObservableObject {
     @Published var recordingShowsCursor: Bool { didSet { Self.save(recordingShowsCursor, .recordingShowsCursor) } }
     @Published var recordingCountdown: Bool { didSet { Self.save(recordingCountdown, .recordingCountdown) } }
     @Published var highlightClicks: Bool { didSet { Self.save(highlightClicks, .highlightClicks) } }
-    /// 录制完成后在屏幕角落显示缩略图
-    @Published var recordingShowThumbnail: Bool { didSet { Self.save(recordingShowThumbnail, .recordingShowThumbnail) } }
-    @Published var gifFrameRate: GIFFrameRate { didSet { Self.save(gifFrameRate.rawValue, .gifFrameRate) } }
-    @Published var gifMaxWidth: GIFMaxWidth { didSet { Self.save(gifMaxWidth.rawValue, .gifMaxWidth) } }
 
     // MARK: 截屏翻译
-    /// 智能排版（合并段落、处理连字符和中英文空格）；关闭时保留原始换行
-    @Published var ocrSmartLayout: Bool { didSet { Self.save(ocrSmartLayout, .ocrSmartLayout) } }
-    /// 同时识别二维码（默认关闭）
-    @Published var ocrDetectsQRCodes: Bool { didSet { Self.save(ocrDetectsQRCodes, .ocrDetectsQRCodes) } }
-    /// 启用的在线翻译引擎（EngineID 的 rawValue；默认全部关闭）
-    @Published var enabledEngines: [String] { didSet { Self.save(enabledEngines, .enabledEngines) } }
-    /// 默认翻译引擎（EngineID 的 rawValue，默认 Apple 翻译）
+    /// 翻译引擎（EngineID 的 rawValue，默认 Apple 翻译）。在线的引擎要在这里选了、又填了 Key 才会用到
     @Published var defaultEngine: String { didSet { Self.save(defaultEngine, .defaultEngine) } }
-    /// 大模型翻译的自定义提示词（空字符串表示用默认提示词）
-    @Published var llmPrompt: String { didSet { Self.save(llmPrompt, .llmPrompt) } }
-    /// 截屏翻译的结果窗口默认钉住
-    @Published var translateWindowPinnedByDefault: Bool { didSet { Self.save(translateWindowPinnedByDefault, .translateWindowPinnedByDefault) } }
-    /// OCR 优先语言（TranslateLanguage 的 rawValue），空字符串表示跟随系统语言
-    @Published var ocrPreferredLanguage: String { didSet { Self.save(ocrPreferredLanguage, .ocrPreferredLanguage) } }
     /// 默认目标语言（TranslateLanguage 的 rawValue）；空字符串表示自动：中文 → 英文，其他 → 简体中文
     @Published var defaultTargetLanguage: String { didSet { Self.save(defaultTargetLanguage, .defaultTargetLanguage) } }
     /// 翻译完成后自动复制译文（默认关闭）
     @Published var translateAutoCopy: Bool { didSet { Self.save(translateAutoCopy, .translateAutoCopy) } }
-    /// 朗读语速（AVSpeechUtterance.rate，系统默认 0.5）
-    @Published var speechRate: Double { didSet { Self.save(speechRate, .speechRate) } }
 
     // MARK: 快捷键（存成 [键码, 修饰键]）
     @Published var screenshotHotkey: Hotkey { didSet { Self.save(screenshotHotkey.stored, .screenshotHotkey) } }
@@ -195,46 +161,29 @@ final class Preferences: ObservableObject {
         recordingDirectoryPath = Self.load(.recordingDirectoryPath, SaveLocation.defaultDirectory(for: .recording).path)
 
         imageFormat = Self.loadEnum(.imageFormat, ImageFormat.png)
-        jpegQuality = Self.load(.jpegQuality, 0.95)
         screenshotIncludesCursor = Self.load(.screenshotIncludesCursor, false)
-        screenshotSaveAs1x = Self.load(.screenshotSaveAs1x, false)
         screenshotCornerRadius = Self.load(.screenshotCornerRadius, 0)
         screenshotCopyToClipboard = Self.load(.screenshotCopyToClipboard, true)
         // 默认不自动保存：按 Enter 只复制，需要时在缩略图上点「保存」或按 ⌘S
         screenshotSaveToFile = Self.load(.screenshotSaveToFile, false)
         screenshotShowThumbnail = Self.load(.screenshotShowThumbnail, true)
-        hideThumbnailAfterPaste = Self.load(.hideThumbnailAfterPaste, true)
         windowShadow = Self.load(.windowShadow, false)
-        windowCorners = Self.load(.windowCorners, true)
         clotheslineEnabled = Self.load(.clotheslineEnabled, true)
         clotheslineHover = Self.load(.clotheslineHover, true)
         clotheslineKeep = ScreenshotHistory.keep(Self.load(.clotheslineKeep, 0))
 
         recordingResolution = Self.loadEnum(.recordingResolution, RecordingResolution.native)
         recordingFrameRate = Self.loadEnum(.recordingFrameRate, RecordingFrameRate.fps60)
-        videoCodec = Self.loadEnum(.videoCodec, VideoCodec.hevc)
-        videoQuality = Self.loadEnum(.videoQuality, VideoQuality.high)
         recordSystemAudio = Self.load(.recordSystemAudio, true)
         recordMicrophone = Self.load(.recordMicrophone, false)
         microphoneDeviceID = Self.load(.microphoneDeviceID, "")
         recordingShowsCursor = Self.load(.recordingShowsCursor, true)
         recordingCountdown = Self.load(.recordingCountdown, true)
         highlightClicks = Self.load(.highlightClicks, false)
-        recordingShowThumbnail = Self.load(.recordingShowThumbnail, true)
-        gifFrameRate = Self.loadEnum(.gifFrameRate, GIFFrameRate.fps15)
-        gifMaxWidth = Self.loadEnum(.gifMaxWidth, GIFMaxWidth.w960)
 
-
-        ocrSmartLayout = Self.load(.ocrSmartLayout, true)
-        ocrDetectsQRCodes = Self.load(.ocrDetectsQRCodes, false)
-        ocrPreferredLanguage = Self.load(.ocrPreferredLanguage, "")
-        translateWindowPinnedByDefault = Self.load(.translateWindowPinnedByDefault, false)
-        enabledEngines = Self.load(.enabledEngines, [String]())
         defaultEngine = Self.load(.defaultEngine, "apple")
-        llmPrompt = Self.load(.llmPrompt, "")
         defaultTargetLanguage = Self.load(.defaultTargetLanguage, "")
         translateAutoCopy = Self.load(.translateAutoCopy, false)
-        speechRate = Self.load(.speechRate, 0.5)
 
         screenshotHotkey = Hotkey(stored: Self.load(.screenshotHotkey, [Int]())) ?? .defaultScreenshot
         recordingHotkey = Hotkey(stored: Self.load(.recordingHotkey, [Int]())) ?? .defaultRecording
@@ -262,16 +211,14 @@ final class Preferences: ObservableObject {
             if self[keyPath: keyPath] != stored[keyPath: keyPath] { self[keyPath: keyPath] = stored[keyPath: keyPath] }
         }
         sync(\.showMenuBarIcon); sync(\.showDockIcon); sync(\.autoCheckUpdates); sync(\.soundEffects); sync(\.screenshotDirectoryPath); sync(\.recordingDirectoryPath)
-        sync(\.imageFormat); sync(\.jpegQuality); sync(\.screenshotIncludesCursor); sync(\.screenshotSaveAs1x)
+        sync(\.imageFormat); sync(\.screenshotIncludesCursor)
         sync(\.screenshotCornerRadius); sync(\.screenshotCopyToClipboard); sync(\.screenshotSaveToFile)
-        sync(\.screenshotShowThumbnail); sync(\.hideThumbnailAfterPaste); sync(\.windowShadow); sync(\.windowCorners)
+        sync(\.screenshotShowThumbnail); sync(\.windowShadow)
         sync(\.clotheslineEnabled); sync(\.clotheslineHover); sync(\.clotheslineKeep)
-        sync(\.recordingResolution); sync(\.recordingFrameRate); sync(\.videoCodec); sync(\.videoQuality)
+        sync(\.recordingResolution); sync(\.recordingFrameRate)
         sync(\.recordSystemAudio); sync(\.recordMicrophone); sync(\.microphoneDeviceID); sync(\.recordingShowsCursor)
-        sync(\.recordingCountdown); sync(\.highlightClicks); sync(\.recordingShowThumbnail); sync(\.gifFrameRate); sync(\.gifMaxWidth)
-        sync(\.ocrSmartLayout); sync(\.ocrDetectsQRCodes); sync(\.enabledEngines); sync(\.defaultEngine); sync(\.llmPrompt)
-        sync(\.translateWindowPinnedByDefault); sync(\.ocrPreferredLanguage); sync(\.defaultTargetLanguage)
-        sync(\.translateAutoCopy); sync(\.speechRate)
+        sync(\.recordingCountdown); sync(\.highlightClicks)
+        sync(\.defaultEngine); sync(\.defaultTargetLanguage); sync(\.translateAutoCopy)
         for action in HotkeyManager.Action.allCases { sync(action.preferenceKeyPath) }
     }
 

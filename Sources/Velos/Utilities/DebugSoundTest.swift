@@ -44,7 +44,7 @@ enum DebugSoundTest {
             let settings = ScreenRecorder.Settings(
                 filter: SCContentFilter(display: display, excludingWindows: excluded),
                 sourceRect: CGRect(x: 0, y: 0, width: display.width, height: display.height), pixelWidth: 16, pixelHeight: 16,
-                fps: 30, showsCursor: false, codec: .h264, quality: .high, isWideGamut: false,
+                fps: 30, showsCursor: false, resolution: .p1080, isWideGamut: false,
                 capturesSystemAudio: true, capturesMicrophone: false, microphoneDeviceID: nil, outputURL: url)
             let recorder = try ScreenRecorder(settings: settings)
             try await recorder.start()

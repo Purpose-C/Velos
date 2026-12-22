@@ -37,7 +37,7 @@ final class CapturedImage {
         self.sourceRect = sourceRect
     }
 
-    /// 原生像素图像（不受「按 1x 输出」影响，钉图始终清晰）
+    /// 原生像素图像
     var image: CGImage? {
         if let retainedImage { return retainedImage }
         guard let nativePNG, let source = CGImageSourceCreateWithData(nativePNG as CFData, nil) else { return nil }
@@ -58,7 +58,7 @@ final class CapturedImage {
     /// 原生分辨率的 PNG（没有就现场编码一次并留存）
     func pngData() -> Data? {
         if let nativePNG { return nativePNG }
-        guard let image, let data = ImageEncoder.encode(image, format: .png, quality: 1, scale: scale) else { return nil }
+        guard let image, let data = ImageEncoder.encode(image, format: .png, scale: scale) else { return nil }
         adoptNativePNG(data)
         return data
     }
