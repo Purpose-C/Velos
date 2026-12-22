@@ -15,7 +15,10 @@ extension NSScreen {
 
     /// 鼠标当前所在的屏幕
     static var underMouse: NSScreen? {
-        screen(containing: NSEvent.mouseLocation)
+        #if DEBUG
+        if DebugShowcase.outputDir != nil { return DebugShowcase.screen }   // 拍 README 配图：不看鼠标在哪
+        #endif
+        return screen(containing: NSEvent.mouseLocation)
     }
 
     /// 一级窗口开在哪块屏幕上（见 centerOnScreen）：窗口多大也要按这一块算，不然从大屏挪到小屏会放不下

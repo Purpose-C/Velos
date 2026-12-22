@@ -189,4 +189,16 @@ import VelosOCRKit
         #expect(LanguagePacks.title(installed: [.simplifiedChinese, .english]) == "简体中文、英语")
         #expect(LanguagePacks.title(installed: [.simplifiedChinese, .english, .japanese, .korean]) == "4 种")
     }
+
+    @Test func 新电脑第一次打开设置就请系统下载中英文_只问一次() {
+        func offers(_ installed: [TranslateLanguage], engine: EngineID = .apple, asked: Bool = false) -> Bool {
+            LanguagePacks.shouldOffer(installed: installed, missing: LanguageRules.appleSupported.filter { !installed.contains($0) },
+                                      engine: engine, alreadyOffered: asked)
+        }
+        #expect(offers([]))
+        #expect(!offers([], asked: true))
+        #expect(!offers([], engine: .deepl))                       // 用在线翻译的不打扰
+        #expect(!offers([.simplifiedChinese, .english]))           // 系统里已经有了
+        #expect(!LanguagePacks.shouldOffer(installed: [], missing: [], engine: .apple, alreadyOffered: false))   // 系统不支持
+    }
 }

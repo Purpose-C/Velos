@@ -62,7 +62,6 @@ struct TranslateSettingsView: View {
                 OnlineEngineRows(model: engines, prompt: $prefs.llmPrompt)
             }
         }
-        .translationTask(packs.configuration) { session in await packs.perform(session: session) }
         .task { await packs.refresh() }
     }
 

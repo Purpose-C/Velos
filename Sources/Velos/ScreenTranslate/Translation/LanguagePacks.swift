@@ -11,7 +11,7 @@ final class LanguagePacks: ObservableObject {
     @Published private(set) var installed: [TranslateLanguage] = []
     @Published private(set) var missing: [TranslateLanguage] = []
     @Published private(set) var downloading: TranslateLanguage?
-    /// 交给设置页的 .translationTask：有值时系统弹出下载提示。下完就清掉，不然每次打开这一页都会再来一遍
+    /// 交给设置窗口的 .translationTask：有值时系统弹出下载提示。下完就清掉，不然每次打开这一页都会再来一遍
     @Published private(set) var configuration: TranslationSession.Configuration?
 
     private init() {}
@@ -50,12 +50,29 @@ final class LanguagePacks: ObservableObject {
         self.missing = missing
     }
 
+    /// 打开设置窗口时调用。新装的 Velos 第一次会自动打开设置：用 Apple 翻译、一种语言都没下过，
+    /// 就直接请系统下载中英文，不用等到第一次翻译才弹出来。只问一次，之后在「离线语言包」里下
+    func offerOnce() async {
+        #if DEBUG
+        guard AppIdentity.selfTestDirectory == nil else { return }
+        #endif
+        await refresh()
+        guard Self.shouldOffer(installed: installed, missing: missing, engine: EngineRouting.preferred,
+                               alreadyOffered: Preferences.shared.hasOfferedLanguagePacks) else { return }
+        Preferences.shared.hasOfferedLanguagePacks = true
+        download(.english)
+    }
+
+    nonisolated static func shouldOffer(installed: [TranslateLanguage], missing: [TranslateLanguage], engine: EngineID, alreadyOffered: Bool) -> Bool {
+        !alreadyOffered && engine == .apple && installed.isEmpty && missing.contains(.english)
+    }
+
     func download(_ language: TranslateLanguage) {
         downloading = language
         configuration = .init(source: language.localeLanguage, target: target(for: language).localeLanguage)
     }
 
-    /// 由设置页的 .translationTask 调用。用户取消、下载失败都不用另外提示：列表里它还在「下载」那一栏
+    /// 由设置窗口的 .translationTask 调用。用户取消、下载失败都不用另外提示：列表里它还在「下载」那一栏
     func perform(session: TranslationSession) async {
         do {
             try await session.prepareTranslation()

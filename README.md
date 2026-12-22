@@ -1,98 +1,89 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="144" alt="Velos 图标">
+  <img src="docs/images/icon.png" width="128" alt="Velos 图标">
 </p>
 
 <h1 align="center">Velos</h1>
 
-<p align="center">
-  原生、轻巧的 macOS 截图工具：截图标注、长截图、录屏、截屏翻译、晾衣绳<br>
-  <sub>下载约 4 MB · 空闲内存约 14–50 MB · 默认不联网 · 不收集任何数据 · 没有第三方依赖</sub>
-</p>
+<p align="center">把屏幕上的内容截下来，马上就能用。</p>
 
 <p align="center">
-  <a href="https://github.com/SkuraSshly/Velos/releases/latest"><b>macOS 下载</b></a> ·
+  <a href="https://github.com/SkuraSshly/Velos/releases/latest"><b>下载</b></a> ·
   <a href="docs/使用说明.md">使用说明</a> ·
-  <a href="docs/更新说明.md">更新说明</a> ·
-  <a href="docs/卸载说明.md">卸载说明</a>
+  <a href="docs/更新说明.md">更新说明</a>
 </p>
 
-<table align="center">
-  <tr>
-    <td align="center"><a href="docs/images/settings-general.png"><img src="docs/images/settings-general.png" height="200" alt="设置"></a><br><sub><b>设置</b>：温暖、一目了然</sub></td>
-    <td align="center"><a href="docs/images/screenshot-annotate.png"><img src="docs/images/screenshot-annotate.png" height="200" alt="截图"></a><br><sub><b>截图</b>：框选后在原位标注</sub></td>
-  </tr>
-</table>
-<table align="center">
-  <tr>
-    <td align="center"><a href="docs/images/long-capture.png"><img src="docs/images/long-capture.png" height="140" alt="长截图"></a><br><sub><b>长截图</b>：边滚边拼，旁边实时预览</sub></td>
-    <td align="center"><a href="docs/images/recording-controls.png"><img src="docs/images/recording-controls.png" height="140" alt="录屏"></a><br><sub><b>录屏</b>：控制条和红框不录进视频</sub></td>
-    <td align="center"><a href="docs/images/translate.png"><img src="docs/images/translate.png" height="140" alt="截屏翻译"></a><br><sub><b>截屏翻译</b>：松开鼠标就出结果</sub></td>
-  </tr>
-</table>
-<table align="center">
-  <tr>
-    <td align="center"><a href="docs/images/clothesline.png"><img src="docs/images/clothesline.png" width="640" alt="晾衣绳"></a><br><sub><b>晾衣绳</b>：截完的图「咔嚓」一声飞到屏幕顶上挂好，拖进任何 App 就发过去</sub></td>
-  </tr>
-</table>
-<p align="center"><sub>点击图片查看大图</sub></p>
+<p align="center">
+  <img src="docs/images/screenshot-annotate.png" width="720" alt="框选一个窗口，在原位画上箭头、方框、文字和序号">
+</p>
 
-Velos（βέλος）在希腊语里是「箭」——像箭一样快、准地截下屏幕上的东西。
+Velos 是 Mac 菜单栏里的截图工具，能截图标注、截长图、录屏、翻译屏幕上的文字。用 Swift 写成，下载约 4 MB，默认不联网。
 
-## 能做什么
+## 功能
 
-| | |
-|---|---|
-| **截图** <kbd>⌥A</kbd> · 全屏 <kbd>⌥⇧A</kbd> | 冻结画面后框选，悬停自动识别窗口，放大镜精确到像素。直接在原位标注：矩形、椭圆、箭头、画笔、文字、序号、马赛克、模糊……可以截圆角图；整个窗口截图时保留窗口的圆角。完成后复制、保存、钉在屏幕上，或打开编辑窗口继续改。 |
-| **长截图** | 框选后点工具栏的剪刀按钮，滚动页面，Velos 边滚边拼接；标题栏、输入框只出现一次；不改动你的滚动（鼠标、触控板、滚动工具都照常），滚得太快跟丢时自动接回；也可以点「自动滚动」让它匀速慢慢滚。 |
-| **录屏** <kbd>⌥S</kbd> · 全屏 <kbd>⌥⇧S</kbd> | 区域或全屏，系统声音和麦克风混成一条音轨，可暂停；倒计时、点击高亮、导出 GIF。录制中照样能截图、翻译，并一起录进视频。 |
-| **截屏翻译** <kbd>⌥D</kbd> · 全屏 <kbd>⌥⇧D</kbd> | 框选文字，松开鼠标就离线识别、用 Apple 翻译离线翻译；全屏快捷键直接识别整块屏幕；单个单词查系统词典。也可以接入自己的翻译服务（腾讯、火山、百度、DeepL、OpenAI 兼容大模型等）。 |
-| **晾衣绳** <kbd>⌥F</kbd> | 刚截的图飞到屏幕顶上的一根绳子上挂好，暂时放在手边；平时藏在菜单栏后面，按住 <kbd>⌥</kbd> 把鼠标移到屏幕最上面就滑下来。单击复制，空格预览，拖进任何 App 就发过去。 |
+### 截图 <kbd>⌥ A</kbd>
+
+框选一块，或者单击选中整个窗口，直接在原位标注：方框、箭头、画笔、文字、序号、马赛克。完成后自动复制，也可以保存成文件，或钉在屏幕上对照着看。
+
+### 晾衣绳 <kbd>⌥ F</kbd>
+
+<img src="docs/images/clothesline.png" width="720" alt="几张截图用夹子挂在屏幕顶上的绳子上">
+
+刚截的图会挂在屏幕顶上的一根绳子上。单击复制，按住空格预览，拖进聊天窗口或文档就发过去，用完就从绳上拿走。平时绳子收起来，按住 <kbd>⌥</kbd> 把鼠标移到屏幕最上面就会放下来。
+
+### 长截图
+
+<img src="docs/images/long-capture.png" width="560" alt="长截图：左边是选区，右边是拼好的长图">
+
+框选后点工具栏上的剪刀，照常滚动页面，Velos 边滚边拼。也可以点「自动滚动」，让它自己慢慢滚到底。
+
+### 录屏 <kbd>⌥ S</kbd>
+
+<img src="docs/images/recording-controls.png" width="560" alt="录屏：选区外有红框，下方是计时、暂停和停止">
+
+录一块区域或整个屏幕，可以带上系统声音和麦克风，能暂停，录完可以导出 GIF。红框和控制条不会录进视频。
+
+### 截屏翻译 <kbd>⌥ D</kbd>
+
+<img src="docs/images/translate.png" width="420" alt="截屏翻译：上面是识别出的英文，下面是中文译文">
+
+框选文字，松开鼠标就出译文。识别和翻译默认都在本机完成，不用注册，也不花钱。想用别的翻译，可以在设置里填自己的 Key，支持腾讯、火山、百度、有道、DeepL、微软、Claude 和兼容 OpenAI 的大模型。
+
+截图、录屏、翻译的快捷键加上 <kbd>⇧</kbd> 就是全屏。快捷键都能在设置里改。
 
 ## 安装
 
-需要 **macOS 15 或更新**、**Apple 芯片**的 Mac。
+需要 macOS 15 或更新的系统，以及 Apple 芯片的 Mac。
 
-1. 在 [Releases](https://github.com/SkuraSshly/Velos/releases/latest) 下载 `Velos-2.9.dmg`，把 Velos 拖进「应用程序」。
-2. 打开 Velos，第一次会打开 **设置 › 通用**，在最下面的「权限」里点 **授权**，打开 **屏幕录制** 权限（必需）。麦克风（录自己的声音）、辅助功能（长截图的自动滚动）用到时再开。
+1. [下载最新的 dmg](https://github.com/SkuraSshly/Velos/releases/latest)，打开后把 Velos 拖进「应用程序」。
+2. 打开 Velos。它没有经过 Apple 公证，第一次会被 macOS 拦下：到 **系统设置 › 隐私与安全性**，在页面下方点 **仍要打开**，以后就不会再拦。
+3. 设置窗口打开后，macOS 会问要不要下载中文和英文的翻译语言包，按提示下载，之后翻译不用联网。
+4. 在 **设置 › 通用 › 权限** 里给「屏幕录制」授权，然后重新启动 Velos。
 
-> 这个版本没有 Apple 开发者证书签名和公证，第一次打开时 macOS 会拦下。到 **系统设置 › 隐私与安全性**，在页面下方点 **「仍要打开」**，只需一次。
->
-> 用过旧版 Snap？Velos 就是改名后的 Snap，第一次打开会自动搬来原来的设置。
+要翻译日语、韩语等其他语言，到 **设置 › 截屏翻译 › 离线语言包** 里选一种下载，一共支持 20 种。没提前下载也没关系，第一次翻译到那种语言时 macOS 会再问一次。
 
-快捷键都可以在设置里改，全部快捷键和用法见 [使用说明](docs/使用说明.md)。
+不想用了，照着 [卸载说明](docs/卸载说明.md) 可以删干净。
 
 ## 隐私
 
-- 截图、录屏、文字识别、Apple 翻译、查词都在本机完成，默认不联网。
-- 晾衣绳上的截图只存在本机，设置里关掉晾衣绳时整个移到废纸篓。
-- 只有你在设置里启用并填了 Key 的翻译服务，才会把要翻译的文字（不是截图）发给那一家。Key 只存在本机钥匙串里。
-- 默认不检查更新（设置里可以手动检查、或打开每天自动检查，只问 GitHub 最新版本号）；不上报崩溃、没有统计；空闲时不运行任何屏幕采集。
+- 截图、录屏、文字识别和 Apple 翻译都在本机完成。语言包由 macOS 从 Apple 下载。
+- 只有你自己启用并填了 Key 的翻译服务，才会收到要翻译的文字，不会收到截图。Key 存在钥匙串里。
+- 没有账号、统计和崩溃上报。检查更新默认关闭，打开后也只向 GitHub 查询最新版本号。
 
 ## 从源码构建
 
-只需要 Xcode 命令行工具（`xcode-select --install`），没有任何第三方依赖。
+只需要 Xcode 命令行工具（`xcode-select --install`），没有第三方依赖。
 
 ```bash
 git clone https://github.com/SkuraSshly/Velos.git
 cd Velos
-./build.sh            # 生成 build/Velos.app
-open build/Velos.app
+./run.sh        # 编译并打开
+./test.sh       # 单元测试
+./package.sh    # 打包成 dmg 和 zip
 ```
-
-| 命令 | 作用 |
-|---|---|
-| `./test.sh` | 单元测试（拼接、GIF 编码、快捷键、翻译引擎签名、文字识别等纯逻辑），几秒完成，不启动 App |
-| `./build.sh debug` | 调试版，内含界面流程自测（`VELOS_UITEST`、`VELOS_RECTEST`、`VELOS_FEATURETEST` 等环境变量） |
-| `./run.sh` | 编译并重新启动 |
-| `./install-test.sh` | 编译并安装「Velos 测试版」，和正式版分开 |
-| `./package.sh` | 先跑单元测试，再打包成 `dist/Velos-版本号.dmg` 和 `.zip` |
-
-源码在 `Sources/Velos`（按功能分文件夹），文字识别在 `Sources/VelosOCRKit`，由单独的识别服务进程 VelosOCR 调用；设置窗口在子进程 VelosSettings 里打开（同一份程序，见 `Sources/Velos/App/SettingsProcess.swift`），两者用完 30 秒后自己退出。App 图标由 `scripts/make-icon.swift` 用代码绘制。
-
-## 许可证
-
-[MIT](LICENSE)。
 
 ## 致谢
 
-晾衣绳来自 [@alejandrobujan](https://github.com/alejandrobujan) 的开源项目 [Tendedero](https://github.com/alejandrobujan/tendedero)（[tendedero.app](https://tendedero.app/)）：绳子、卡片、飞上去的动画、晃动和声音的设计都出自 Alejandro Buján，Velos 移植、改写了它的代码（MIT）。部分功能（多选、共享、晃动和风）参考了它的修改分支 [Picline](https://github.com/Xinguangcuican/Picline)。详见 [第三方代码声明](THIRD_PARTY_NOTICES.md)。谢谢！
+- 晾衣绳移植自 Alejandro Buján 的 [Tendedero](https://github.com/alejandrobujan/tendedero)，部分功能参考了它的修改分支 [Picline](https://github.com/Xinguangcuican/Picline)。
+- 液态玻璃移植自 Bilal Abdullah Gürşen 的 [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass)。
+
+它们都是 MIT 许可，版权声明见 [第三方声明](THIRD_PARTY_NOTICES.md)。Velos 也以 [MIT 许可](LICENSE) 开源。

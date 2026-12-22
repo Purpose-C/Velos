@@ -7,12 +7,16 @@ import VelosOCRKit
 /// - 背景是 Velos 自己画的演示桌面（渐变壁纸 + 几个示意窗口），不读取真实屏幕
 /// - 只截取 Velos 自己的窗口（SCContentFilter 的 including 方式），其他 App、通知等不可能出现在图里
 /// - 截图界面沿用自测的「合成冻屏」；录屏界面、缩略图、倒计时下面垫一层演示桌面窗口，玻璃透出来的也只是演示桌面
-/// 用法：open --env VELOS_SHOWCASE=/输出目录 build/Velos.app（运行约 30 秒，结束后自动退出）
+/// 用法：先 ./install-test.sh 并退出测试版，再 open --env VELOS_SHOWCASE=/输出目录 "/Applications/Velos 测试版.app"（约 20 秒，结束后自动退出）。
+/// 不要直接开 build/Velos.app：系统会弹权限提示，把截图界面打断，少拍几张
 @MainActor
 enum DebugShowcase {
-    static var outputDir: URL? {
+    nonisolated static var outputDir: URL? {
         ProcessInfo.processInfo.environment["VELOS_SHOWCASE"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
+
+    /// 拍在最清楚的那块屏上：接着普通分辨率的显示器时，图也不糊
+    nonisolated static var screen: NSScreen? { NSScreen.screens.max { $0.backingScaleFactor < $1.backingScaleFactor } }
 
     // MARK: - 演示桌面
 
@@ -363,7 +367,7 @@ enum DebugShowcase {
     }
 
     private static func run(dir: URL) async {
-        guard let screen = NSScreen.underMouse, let (image, layout) = desktop(for: screen) else { return }
+        guard let screen, let (image, layout) = desktop(for: screen) else { return }
         let o = screen.frame.origin
         func g(_ r: CGRect) -> CGRect { r.offsetBy(dx: o.x, dy: o.y) }
         func gp(_ base: CGRect, _ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: o.x + base.minX + x, y: o.y + base.minY + y) }

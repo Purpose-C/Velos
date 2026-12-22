@@ -3,7 +3,7 @@
 ## 代码和依赖
 
 Velos **没有使用任何第三方库或框架**（`Package.swift` 里没有外部依赖），也没有打包任何第三方字体、图片或声音。
-晾衣绳的部分代码从两个 MIT 许可的开源项目移植、改写而来，见下面「移植的代码」。
+晾衣绳和液态玻璃的部分代码从三个 MIT 许可的开源项目移植、改写而来，见下面「移植的代码」。
 App 只调用 macOS 自带的系统框架，它们属于操作系统，不随 Velos 分发：
 
 | 用途 | 系统框架 |
@@ -72,3 +72,33 @@ Anthropic（Claude API），以及你在「大模型（OpenAI 兼容）」里填
 这些名称和商标属于各自的所有者；Velos 与它们没有关联，也没有得到它们的认可。
 
 Velos 本身以 MIT 许可证发布，见 [LICENSE](LICENSE)。
+
+### Liquid Glass UI
+
+- 项目：https://github.com/bilalgursen/liquid-glass
+- 用到的地方：液态玻璃的着色器和界面动作（`Sources/Velos/UI/LiquidGlass/`、`Sources/Velos/UI/GlassPopover.swift`），从网页版（WebGL、TypeScript）改写成 Metal 和 Swift
+- 许可证：MIT
+
+```
+MIT License
+
+Copyright (c) 2026 Bilal Abdullah Gürşen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

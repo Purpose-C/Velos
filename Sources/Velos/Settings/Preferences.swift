@@ -71,6 +71,7 @@ final class Preferences: ObservableObject {
     private enum Key: String {
         case autoCheckUpdates, soundEffects
         case showMenuBarIcon, showDockIcon, screenshotDirectoryPath, recordingDirectoryPath, hasCompletedOnboarding
+        case hasOfferedLanguagePacks
         case imageFormat, jpegQuality, screenshotIncludesCursor, screenshotSaveAs1x, screenshotCornerRadius
         case screenshotCopyToClipboard, screenshotSaveToFile, screenshotShowThumbnail, hideThumbnailAfterPaste
         case recordingResolution, recordingFrameRate, videoCodec, videoQuality
@@ -178,6 +179,11 @@ final class Preferences: ObservableObject {
     var hasCompletedOnboarding: Bool {
         get { Self.load(.hasCompletedOnboarding, false) }
         set { Self.save(newValue, .hasCompletedOnboarding) }
+    }
+    /// 已经主动请系统下载过中英文语言包（只问一次，见 LanguagePacks）
+    var hasOfferedLanguagePacks: Bool {
+        get { Self.load(.hasOfferedLanguagePacks, false) }
+        set { Self.save(newValue, .hasOfferedLanguagePacks) }
     }
 
     private init() {

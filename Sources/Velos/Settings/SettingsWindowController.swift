@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Translation
 
 /// 设置窗口左侧的栏目
 enum SettingsTab: String, CaseIterable {
@@ -131,6 +132,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 /// 左侧栏目 + 右侧设置：整扇窗是一块浅色玻璃，左边是栏目，右边是一组组半透明卡片
 private struct SettingsRootView: View {
     @ObservedObject var selection: SettingsSelection
+    @ObservedObject private var packs = LanguagePacks.shared
     let onSelect: (SettingsTab) -> Void
 
     var body: some View {
@@ -152,6 +154,9 @@ private struct SettingsRootView: View {
         .tint(.accent)
         .background(GlassWindowBackground())
         .ignoresSafeArea()
+        // 语言包的下载提示挂在整扇窗上：在哪一栏都能弹出，下载时换栏目也不会断
+        .translationTask(packs.configuration) { session in await packs.perform(session: session) }
+        .task { await packs.offerOnce() }
     }
 
     @ViewBuilder private var page: some View {
