@@ -548,12 +548,16 @@ enum DebugFeatureTest {
         try? await Task.sleep(for: .milliseconds(200))
         check("点继续：接着录，说明消失", manager.state == .recording && manager.debugControlBar?.debugNote == nil)
 
+        // 马上看，不等下一次计时（每秒一次）
+        let icon = StatusBarController.debugCurrent
         manager.togglePause()
+        check("按暂停：菜单栏图标马上变成暂停", icon?.debugIconLabel?.hasPrefix("录制已暂停") == true, icon?.debugIconLabel ?? "没有图标")
         workspace.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
         try? await Task.sleep(for: .milliseconds(200))
         check("用户自己暂停后再锁屏 / 切换用户：保持暂停，不改说明", manager.state == .paused
               && manager.debugControlBar?.debugNote == nil)
         manager.togglePause()
+        check("点继续：菜单栏图标马上变回录制中", icon?.debugIconLabel?.hasPrefix("正在录制") == true, icon?.debugIconLabel ?? "没有图标")
         // 锁屏通知是全系统广播的，自测不真的发（会惊动别的 App），直接走收到通知后的处理
         manager.debugSimulateScreenLocked()
         try? await Task.sleep(for: .milliseconds(400))

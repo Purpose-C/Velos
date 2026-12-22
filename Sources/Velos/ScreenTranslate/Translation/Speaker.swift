@@ -17,30 +17,21 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// 朗读；如果正在读同一段就停止
     func toggle(_ text: String, language: TranslateLanguage?, id: String) {
-        if speakingID == id {
-            stop()
-            return
-        }
-        stop()
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let utterance = AVSpeechUtterance(string: trimmed)
-        utterance.voice = Self.bestVoice(for: language)
-        utterance.rate = Float(Preferences.shared.speechRate)
-        speakingID = id
-        synthesizer.speak(utterance)
+        toggle(text, id: id) { Self.bestVoice(for: language) }
     }
 
     /// 按指定口音朗读（词典里的英式 / 美式发音），voiceLanguage 例如 en-GB、en-US、zh-CN
     func toggle(_ text: String, voiceLanguage: String, id: String) {
-        if speakingID == id {
-            stop()
-            return
-        }
+        toggle(text, id: id) { Self.bestVoice(languages: [voiceLanguage]) }
+    }
+
+    private func toggle(_ text: String, id: String, voice: () -> AVSpeechSynthesisVoice?) {
+        let wasSpeakingThis = speakingID == id
         stop()
-        let utterance = AVSpeechUtterance(string: text)
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == voiceLanguage }
-        utterance.voice = voices.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: voiceLanguage)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wasSpeakingThis, !trimmed.isEmpty else { return }
+        let utterance = AVSpeechUtterance(string: trimmed)
+        utterance.voice = voice()
         utterance.rate = Float(Preferences.shared.speechRate)
         speakingID = id
         synthesizer.speak(utterance)
@@ -51,28 +42,28 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         speakingID = nil
     }
 
-    /// 某种语言最好的声音：同语言里质量最高的；没有就按语言代码让系统选
+    /// 某种语言最好的声音
     static func bestVoice(for language: TranslateLanguage?) -> AVSpeechSynthesisVoice? {
-        guard let language else { return nil }
-        let code = language.rawValue
-        // 系统声音的语言代码是 zh-CN / zh-TW / en-US 这样的形式
-        let prefixes: [String] = switch language {
-        case .simplifiedChinese: ["zh-CN"]
-        case .traditionalChinese: ["zh-TW", "zh-HK"]
-        default: [code]
+        switch language {
+        case nil: nil
+        case .simplifiedChinese: bestVoice(languages: ["zh-CN"])
+        case .traditionalChinese: bestVoice(languages: ["zh-TW", "zh-HK"])
+        case let language?: bestVoice(languages: [language.rawValue])
         }
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { voice in
-            prefixes.contains { voice.language == $0 || voice.language.hasPrefix($0 + "-") || voice.language.hasPrefix($0) }
-        }
-        let best = voices.max { $0.quality.rawValue < $1.quality.rawValue }
-        return best ?? AVSpeechSynthesisVoice(language: prefixes[0])
     }
 
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.speakingID = nil }
+    /// 这几种语言代码里质量最高的声音（系统声音的代码是 zh-CN、en-US 这样的，「en」也算上 en-US）；没有就让系统选
+    private static func bestVoice(languages: [String]) -> AVSpeechSynthesisVoice? {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { voice in languages.contains { voice.language == $0 || voice.language.hasPrefix($0 + "-") } }
+            .max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: languages[0])
     }
 
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { ended() }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { ended() }
+
+    /// 一段读完或停下了；这时可能已经开始读另一段，那就不动
+    private nonisolated func ended() {
         Task { @MainActor in if !self.synthesizer.isSpeaking { self.speakingID = nil } }
     }
 }

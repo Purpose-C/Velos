@@ -15,6 +15,9 @@ final class RecordingManager: ObservableObject {
         case recording
         case paused
         case stopping
+
+        /// 正在录（暂停也算）
+        var isRecording: Bool { self == .recording || self == .paused }
     }
 
     @Published private(set) var state: State = .idle
@@ -38,7 +41,7 @@ final class RecordingManager: ObservableObject {
     private var lockObserver: DistributedObserver?
 
     /// 录制中（包括暂停）
-    var isRecording: Bool { state == .recording || state == .paused }
+    var isRecording: Bool { state.isRecording }
     var isPaused: Bool { state == .paused }
     /// 已录制的时长（扣除暂停）
     var elapsed: TimeInterval {
@@ -141,7 +144,6 @@ final class RecordingManager: ObservableObject {
         }
     }
 
-    /// 录制中：只排除录屏自己的控制条和红框，Velos 的其他窗口（截图界面、翻译结果、缩略图、钉图……）照常录进去
     /// 录制范围：整块显示器，只排除录屏自己的控制条和红框。
     /// 录制中用 Velos 截图、截屏翻译时，截图界面、标注、翻译结果、缩略图、钉图、设置窗口都录进视频（录的就是屏幕上看到的）。
     /// 注意：只要排除了 Velos 的任何一个窗口，系统就不再给 Velos 自己的声音（实测）；

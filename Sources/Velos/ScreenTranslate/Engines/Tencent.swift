@@ -44,11 +44,7 @@ enum Tencent {
         let payloadData = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         let payload = String(decoding: payloadData, as: UTF8.self)
         let timestamp = Int(Date().timeIntervalSince1970)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "yyyy-MM-dd"
-        let date = formatter.string(from: Date(timeIntervalSince1970: TimeInterval(timestamp)))
+        let date = EngineCrypto.utc("yyyy-MM-dd", Date(timeIntervalSince1970: TimeInterval(timestamp)))
 
         var request = URLRequest(url: URL(string: "https://\(host)/")!)
         request.httpMethod = "POST"

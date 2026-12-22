@@ -70,8 +70,17 @@ enum EngineHTTP {
     }
 }
 
-/// 签名用的哈希
+/// 签名用的哈希和时间
 enum EngineCrypto {
+    /// 按格式写出 UTC 时间
+    static func utc(_ format: String, _ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = format
+        return formatter.string(from: date)
+    }
+
     static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }

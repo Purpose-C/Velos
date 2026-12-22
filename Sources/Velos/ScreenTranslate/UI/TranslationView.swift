@@ -422,7 +422,7 @@ private struct LanguageMenu<Items: View>: View {
     }
 }
 
-/// 小图标按钮：平时透明，悬停 / 按下时暖色底；active 时杏色
+/// 小图标按钮：暖色底，按下时深一点；active 时杏色
 struct WarmIconButtonStyle: ButtonStyle {
     var active = false
 

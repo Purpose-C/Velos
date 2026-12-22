@@ -143,8 +143,6 @@ final class Preferences: ObservableObject {
     @Published var gifFrameRate: GIFFrameRate { didSet { Self.save(gifFrameRate.rawValue, .gifFrameRate) } }
     @Published var gifMaxWidth: GIFMaxWidth { didSet { Self.save(gifMaxWidth.rawValue, .gifMaxWidth) } }
 
-    // MARK: 长截图
-
     // MARK: 截屏翻译
     /// 智能排版（合并段落、处理连字符和中英文空格）；关闭时保留原始换行
     @Published var ocrSmartLayout: Bool { didSet { Self.save(ocrSmartLayout, .ocrSmartLayout) } }

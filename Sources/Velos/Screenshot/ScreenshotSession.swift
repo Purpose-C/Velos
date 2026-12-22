@@ -468,7 +468,6 @@ final class ScreenshotSession: OverlayEventHandler {
 
     /// 工具栏位置：区域模式在选区下方右对齐（放不下就放上方，再不行放选区内）；全屏模式在屏幕底部中央
     private func updateToolbar() {
-        // 截屏翻译没有标注工具栏
         // 圆角拉条：区域模式、有选区时挂在选区所在屏幕的遮罩上（跟着尺寸标签摆放）
         for (id, window) in overlays {
             guard let overlay = window.contentView as? OverlayView else { continue }
@@ -480,7 +479,7 @@ final class ScreenshotSession: OverlayEventHandler {
                 overlay.accessory = nil
             }
         }
-        if isTextCapture {
+        if isTextCapture {   // 截屏翻译没有标注工具栏
             toolbar.removeFromSuperview()
             return
         }
@@ -810,8 +809,7 @@ final class ScreenshotSession: OverlayEventHandler {
     func debugResultImage() -> CGImage? { makeResult()?.image }
     func debugToolbarRefresh() { updateToolbar() }
     func debugSelectTool(_ tool: AnnotationTool?) { selectTool(tool) }
-    /// 自测用：所有工具都设成这个样式
-    /// 所有工具设成同一个颜色 / 不透明度，大小用各自的第 level 档（0 小、1 中、2 大）
+    /// 自测用：所有工具设成同一个颜色 / 不透明度，大小用各自的第 level 档（0 小、1 中、2 大）
     func debugSetStyle(_ style: AnnotationStyle, level: Int = 1) {
         ToolStyleMemory.debugSetAll(style, level: level)
         var current = style

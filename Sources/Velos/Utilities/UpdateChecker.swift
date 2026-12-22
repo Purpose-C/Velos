@@ -130,7 +130,7 @@ final class UpdateChecker {
 
     private static func presentNewer(_ release: Release) {
         let alert = NSAlert()
-        alert.messageText = "Velos \(release.version) 有新版本了"
+        alert.messageText = "有新版本：Velos \(release.version)"
         alert.informativeText = "现在用的是 \(currentVersion)。点「去下载」打开 GitHub 的发布页，下载 dmg 后拖进「应用程序」替换即可，设置和权限都会保留。"
         alert.addButton(withTitle: "去下载")
         alert.addButton(withTitle: "以后再说")

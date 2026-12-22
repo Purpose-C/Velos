@@ -82,12 +82,7 @@ final class AudioMixer {
         guard offset < frames else { return }
         let count = frames - offset
 
-        // 缓冲区不够长就补静音
-        let needed = Int(index + count - baseIndex)
-        if left.count < needed {
-            left.append(contentsOf: repeatElement(0, count: needed - left.count))
-            right.append(contentsOf: repeatElement(0, count: needed - right.count))
-        }
+        padSilence(to: Int(index + count - baseIndex))
         let mute = source == .microphone && isMicrophoneMuted
         if !mute, let channels = converted.floatChannelData {
             let start = Int(index - baseIndex)
@@ -112,16 +107,19 @@ final class AudioMixer {
         }
         guard offset < samples.count else { return }
         let count = samples.count - offset
-        let needed = Int(index - baseIndex) + count
-        if left.count < needed {
-            left.append(contentsOf: repeatElement(0, count: needed - left.count))
-            right.append(contentsOf: repeatElement(0, count: needed - right.count))
-        }
         let start = Int(index - baseIndex)
+        padSilence(to: start + count)
         for i in 0..<count {
             left[start + i] += samples[offset + i]
             right[start + i] += samples[offset + i]
         }
+    }
+
+    /// 缓冲区不够长就补静音
+    private func padSilence(to length: Int) {
+        guard left.count < length else { return }
+        left.append(contentsOf: repeatElement(0, count: length - left.count))
+        right.append(contentsOf: repeatElement(0, count: length - right.count))
     }
 
     // MARK: - 输出
@@ -136,11 +134,7 @@ final class AudioMixer {
             if let endTime {
                 // 结束录制：声音对齐到视频结束的时刻，没有声音的尾部补静音（例如最后几秒系统没有出声）
                 let endIndex = Int64((CMTimeGetSeconds(CMTimeSubtract(endTime, startTime)) * Self.sampleRate).rounded())
-                let needed = Int(endIndex - baseIndex)
-                if needed > left.count {
-                    left.append(contentsOf: repeatElement(0, count: needed - left.count))
-                    right.append(contentsOf: repeatElement(0, count: needed - right.count))
-                }
+                padSilence(to: Int(endIndex - baseIndex))
                 flushEnd = endIndex
             }
         } else {

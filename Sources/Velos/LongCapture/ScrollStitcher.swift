@@ -408,7 +408,7 @@ struct ScrollStitcher {
         guard high - low >= 8 else { return false }
         let step = max(1, (high - low) / 160)
         let bpr = frame.bytesPerRow
-                var follows = [Bool](repeating: false, count: crossCount), still = [Bool](repeating: false, count: crossCount)
+        var follows = [Bool](repeating: false, count: crossCount), still = [Bool](repeating: false, count: crossCount)
         previous.data.withUnsafeBytes { prevRaw in
             frame.data.withUnsafeBytes { curRaw in
                 guard let pb = prevRaw.baseAddress, let cb = curRaw.baseAddress else { return }

@@ -48,18 +48,8 @@ final class LongCaptureSession {
     }
 
     func start() {
-        connectControls()
-        bar.onCancel = { [weak self] in self?.cancel() }
-        bar.onSave = { [weak self] in self?.complete(.save) }
-        bar.onDone = { [weak self] in self?.complete(.done) }
-        bar.onEdit = { [weak self] in self?.complete(.edit) }
-        bar.onPin = { [weak self] in self?.complete(.pin) }
         escapeKey = HotkeyManager.shared.addTemporary(keyCode: kVK_Escape) { [weak self] in self?.cancel() }
-        overlay.message = hint
-        overlay.orderFrontRegardless()
-        placeChrome()
-        bar.orderFrontRegardless()
-        connect(engine)
+        showControls()
         Task {
             do {
                 try await engine.start(region: region, screen: screen)
@@ -73,22 +63,24 @@ final class LongCaptureSession {
         }
     }
 
-    /// 自动滚动按钮和它的状态变化
-    private func connectControls() {
+    /// 接好控制条，把边框、控制条、预览显示出来
+    private func showControls() {
+        bar.onCancel = { [weak self] in self?.cancel() }
+        bar.onSave = { [weak self] in self?.complete(.save) }
+        bar.onDone = { [weak self] in self?.complete(.done) }
+        bar.onEdit = { [weak self] in self?.complete(.edit) }
+        bar.onPin = { [weak self] in self?.complete(.pin) }
         bar.onAutoScroll = { [weak self] in self?.toggleAutoScroll() }
         autoScroll.onChange = { [weak self] state in self?.autoScrollChanged(state) }
-    }
-
-    private func connect(_ engine: LongCaptureEngine) {
         engine.onUpdate = { [weak self] update in self?.handle(update) }
         engine.onError = { [weak self] message in
             self?.overlay.message = "截取中断：\(message)"
         }
-    }
-
-    /// 开始时唯一的一条提示（之后滚动的过程中都不再出提示，界面保持干净）
-    private var hint: String {
-        "请缓慢向下滚动页面，或点「自动滚动」"
+        // 开始时唯一的一条提示（之后滚动的过程中都不再出提示，界面保持干净）
+        overlay.message = "请缓慢向下滚动页面，或点「自动滚动」"
+        overlay.orderFrontRegardless()
+        placeChrome()
+        bar.orderFrontRegardless()
     }
 
     // MARK: - 拼接进度
@@ -242,17 +234,7 @@ final class LongCaptureSession {
 
     #if DEBUG
     /// 自测：显示界面但不开始截屏，画面由 debugFeed 提供
-    func debugStartWithoutCapture() {
-        connectControls()
-        bar.onCancel = { [weak self] in self?.cancel() }
-        bar.onEdit = { [weak self] in self?.complete(.edit) }
-        bar.onPin = { [weak self] in self?.complete(.pin) }
-        overlay.message = hint
-        overlay.orderFrontRegardless()
-        placeChrome()
-        bar.orderFrontRegardless()
-        connect(engine)
-    }
+    func debugStartWithoutCapture() { showControls() }
     func debugFeed(_ frame: PixelFrame) { engine.debugFeed(frame) }
     func debugImage() async -> CGImage? { await engine.makeImage() }
     func debugCancel() { cancel() }

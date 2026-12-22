@@ -11,11 +11,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var observers: Set<AnyCancellable> = []
     /// 录制计时，只在录制期间运行（空闲时没有任何定时器）
     private var recordingTimer: Timer?
+    /// 录制状态。@Published 在改之前就发出通知，这时去读 RecordingManager 还是旧的，所以记下通知里的
+    private var recordingState = RecordingManager.State.idle
 
     #if DEBUG
     nonisolated(unsafe) static weak var debugCurrent: StatusBarController?
     var debugHasStatusItem: Bool { statusItem != nil }
     var debugMenuTitles: [String] { rebuildMenu(); return menu.items.map(\.title) }
+    /// 菜单栏图标给读屏念的名字：平时「Velos」，录制中、暂停时不一样
+    var debugIconLabel: String? { statusItem?.button?.accessibilityLabel() }
     #endif
 
     override init() {
@@ -55,9 +59,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     // MARK: - 录制状态
 
     private func recordingStateChanged(_ state: RecordingManager.State) {
+        recordingState = state
         recordingTimer?.invalidate()
         recordingTimer = nil
-        if state == .recording || state == .paused {
+        if state.isRecording {
             recordingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateIcon() }
             }
@@ -67,17 +72,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func updateIcon() {
         guard let item = statusItem, let button = item.button else { return }
-        let manager = RecordingManager.shared
-        if manager.isRecording {
+        if recordingState.isRecording {
             // 红色圆点（暂停时是杏色暂停图标）+ 已录制时长（不含暂停）
             item.length = NSStatusItem.variableLength
-            let paused = manager.isPaused
+            let paused = recordingState == .paused
             let config = NSImage.SymbolConfiguration(paletteColors: [paused ? WarmPalette.accent : OverlayAccent.recording])
             button.image = NSImage(systemSymbolName: paused ? "pause.circle.fill" : "record.circle.fill",
                                    accessibilityDescription: paused ? "录制已暂停" : "正在录制")?
                 .withSymbolConfiguration(config)
             button.imagePosition = .imageLeading
-            button.attributedTitle = NSAttributedString(string: " " + DurationFormat.clock(manager.elapsed), attributes: [
+            button.attributedTitle = NSAttributedString(string: " " + DurationFormat.clock(RecordingManager.shared.elapsed), attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .medium),
             ])
             button.setAccessibilityLabel((paused ? "录制已暂停" : "正在录制") + " · \(CaptureCoordinator.shared.recordingHotkey.displayString) 停止")
@@ -140,16 +144,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             menu.addItem(.separator())
         }
 
+        // 菜单尽量简单：四个功能 + 设置 + 退出。录制中「录屏」变成「停止录制」（暂停在录制控制条上）。
         // 菜单里的快捷键只做显示，真正的全局快捷键由 HotkeyManager 注册
-        let recordingState = RecordingManager.shared.state
-
-        // 菜单尽量简单：四个功能 + 设置 + 退出。录制中「录屏」变成「停止录制」（暂停在录制控制条上）
         func addAction(_ title: String, _ action: HotkeyManager.Action, _ selector: Selector) -> NSMenuItem {
             let key = CaptureCoordinator.shared.hotkey(for: action)
             return addItem(title, action: selector, key: key.menuKeyEquivalent, modifiers: key.cocoaModifiers)
         }
         _ = addAction("截图", .screenshot, #selector(takeScreenshot))
-        if recordingState == .recording || recordingState == .paused {
+        if recordingState.isRecording {
             _ = addAction("停止录制", .recording, #selector(stopRecording))
         } else {
             let record = addAction("录屏", .recording, #selector(startRecording))

@@ -135,8 +135,6 @@ final class ScreenshotHistory {
         try? JSONEncoder().encode(hashes).write(to: hashesFile, options: .atomic)
     }
 
-    /// 像素指纹：画成统一的 sRGB 8 位 RGBA 再算 SHA-256（像素一样指纹就一样；
-    /// 裁剪过、标注过、重新压缩过的算不同的图）
     // MARK: - 存成的文件（右键「在访达中显示」用）
 
     /// 截图存到截图文件夹的哪个文件：按像素指纹记（同一张图换了名字也找得到；改过的图指纹变了，就不再算存过）
@@ -170,6 +168,8 @@ final class ScreenshotHistory {
         return result
     }
 
+    /// 像素指纹：画成统一的 sRGB 8 位 RGBA 再算 SHA-256（像素一样指纹就一样；
+    /// 裁剪过、标注过、重新压缩过的算不同的图）
     nonisolated static func pixelHash(_ image: CGImage) -> String? {
         let width = image.width, height = image.height
         guard width > 0, height > 0,
@@ -346,6 +346,7 @@ final class ScreenshotHistory {
             do {
                 try manager.moveItem(at: directory, to: renamed)
                 try manager.trashItem(at: renamed, resultingItemURL: nil)
+                Log.capture.notice("最近截图：已移到废纸篓")
             } catch {
                 // 移不进废纸篓（例如改名失败）：原样留着，不删
                 if manager.fileExists(atPath: renamed.path), !manager.fileExists(atPath: directory.path) {
@@ -355,7 +356,6 @@ final class ScreenshotHistory {
             }
             Self.postChange()
         }
-        Log.capture.notice("最近截图：已移到废纸篓")
     }
 
     /// 清空（只给自测用：测试自己的临时文件夹）

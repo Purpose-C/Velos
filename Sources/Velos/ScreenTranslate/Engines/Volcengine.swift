@@ -43,11 +43,7 @@ enum Volcengine {
         if let from = source.flatMap(code) { body["SourceLanguage"] = from }
         let payload = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         let payloadHash = EngineCrypto.sha256Hex(payload)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        let xDate = formatter.string(from: Date())
+        let xDate = EngineCrypto.utc("yyyyMMdd'T'HHmmss'Z'", Date())
 
         var request = URLRequest(url: URL(string: "https://\(host)/?\(query)")!)
         request.httpMethod = "POST"

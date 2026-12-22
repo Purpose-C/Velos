@@ -3,7 +3,7 @@ import VelosOCRKit
 
 /// 翻译的语言规则
 enum LanguageRules {
-    /// Apple 系统翻译支持的语言（与 LanguageAvailability().supportedLanguages 一致：21 种）
+    /// Apple 系统翻译支持的语言（与 LanguageAvailability().supportedLanguages 一致：20 种）
     static let appleSupported: [TranslateLanguage] = [
         .simplifiedChinese, .traditionalChinese, .english, .japanese, .korean, .french, .german, .spanish,
         .portuguese, .italian, .russian, .ukrainian, .arabic, .hindi, .indonesian, .vietnamese, .thai,

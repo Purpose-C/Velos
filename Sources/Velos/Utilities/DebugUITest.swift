@@ -499,7 +499,6 @@ enum DebugUITest {
         /// 按 ⌥D 开始一次截屏翻译
         func begin() async -> ScreenshotSession? {
             if let window = controller.debugPreview, !window.model.isPinned { window.close() }
-            controller.debugHUD?.close()
             coordinator.handleHotkey(.translate)
             try? await Task.sleep(for: .milliseconds(600))
             return coordinator.debugSession
@@ -674,7 +673,6 @@ enum DebugUITest {
             check("右键取消截屏翻译", coordinator.debugSession == nil)
         }
         check("截屏翻译结束后恢复 ⌥D 全局快捷键", HotkeyManager.shared.debugRegisteredCount == HotkeyManager.Action.allCases.count)
-        controller.debugHUD?.close()
 
         // 识别在单独的服务进程里做：识别后服务在运行，空闲 30 秒后自己退出（释放内存），之后再识别会自动重新启动
         check("识别服务进程在运行（识别不在 Velos 进程里做）", ocrServiceRunning())

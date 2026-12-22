@@ -19,12 +19,12 @@ final class OCRClient {
     private init() {}
 
     func recognize(_ image: CGImage, pointSize: CGSize, options: TextRecognizer.Options = .init()) async throws -> OCRResult {
-        let packStarted = ContinuousClock.now
+        let started = ContinuousClock.now
         if let packed = OCRImage.pack(image) {
-            let packed_ = ContinuousClock.now - packStarted
+            let packing = ContinuousClock.now - started
             do {
                 let result = try await remote(packed, request: OCRRequest(pointSize: pointSize, options: options))
-                Log.capture.notice("截屏翻译：准备图片 \(packed_.formatted(.units(allowed: [.milliseconds])), privacy: .public)，服务识别 \((ContinuousClock.now - packStarted - packed_).formatted(.units(allowed: [.milliseconds])), privacy: .public)")
+                Log.capture.notice("截屏翻译：准备图片 \(packing.formatted(.units(allowed: [.milliseconds])), privacy: .public)，服务识别 \((ContinuousClock.now - started - packing).formatted(.units(allowed: [.milliseconds])), privacy: .public)")
                 return result
             } catch let error as OCRError {
                 throw error

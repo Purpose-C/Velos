@@ -127,11 +127,9 @@ final class ClotheslineController {
         let content = old.contentView
         old.contentView = NSView()
         old.orderOut(nil)
-        let fresh = ClotheslinePanel(content: content ?? NSView())
-        fresh.onScroll = old.onScroll
+        let fresh = makePanel(content: content ?? NSView())
         fresh.setFrame(old.frame, display: false)
         fresh.ignoresMouseEvents = old.ignoresMouseEvents
-        panel = fresh
         fresh.orderFrontRegardless()
     }
 
@@ -378,7 +376,11 @@ final class ClotheslineController {
         host.sizingOptions = []
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
-        let panel = ClotheslinePanel(content: host)
+        return makePanel(content: host)
+    }
+
+    private func makePanel(content: NSView) -> ClotheslinePanel {
+        let panel = ClotheslinePanel(content: content)
         panel.onScroll = { [weak self] event in self?.scrolled(event) }
         panel.onEmptyClick = { [weak self] in self?.hide() }   // 点在照片之间的空处：和点绳子外面一样
         self.panel = panel

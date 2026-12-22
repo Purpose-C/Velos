@@ -1,17 +1,16 @@
 import AppKit
 import VelosOCRKit
 
-/// 截屏翻译的总调度：选区界面关闭后接手，识别文字、显示加载动画和结果。
+/// 截屏翻译的总调度：选区界面关闭后接手，识别文字、显示结果。
 ///
 /// - 松开鼠标立即在选区旁边弹出结果窗口（TranslationWindow），识别结果、译文随后填进来（不用转圈动画）
 /// - 识别不到文字：窗口里提示「未识别到文字」，1.5 秒后自己关闭
-/// - 识别完成立刻用 Apple 系统翻译翻译
+/// - 识别完成立刻翻译（默认用 Apple 系统翻译）
 /// 所有窗口都是 Velos 自己的窗口，下次冻屏时会被排除，不会出现在被识别的截图里（见 ScreenFreezer.ownWindows）。
 @MainActor
 final class ScreenTranslateController {
     static let shared = ScreenTranslateController()
 
-    private var hud: RecognitionHUD?   // 预留：识别失败等全局提示
     /// 正在识别的任务（新的截屏翻译开始时取消上一个）
     private var task: Task<Void, Never>?
     /// 没钉住的结果窗口（同一时间只有一个；新的截屏翻译会替换它）
@@ -112,7 +111,6 @@ final class ScreenTranslateController {
     /// - Parameter focus: 结果窗口关掉后把焦点还给谁（截屏翻译开始前正在用的 App）
     func recognize(_ crop: FrozenDisplay.Crop, returningFocusTo focus: FrontmostAppGuard? = nil) {
         task?.cancel()
-        hud?.close()
         preview?.close(returnsFocus: false)   // 新窗口马上接过焦点，不用先还回去
         let started = ContinuousClock.now
         let pointSize = CGSize(width: CGFloat(crop.image.width) / crop.scale, height: CGFloat(crop.image.height) / crop.scale)
@@ -183,7 +181,6 @@ final class ScreenTranslateController {
         preview?.close(reason: "自测")
         pinned.forEach { $0.close(reason: "自测") }
     }
-    var debugHUD: RecognitionHUD? { hud }
     /// 等识别结束（自测用）
     func debugWait() async { await task?.value }
     #endif
