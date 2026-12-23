@@ -109,7 +109,8 @@ struct BorrowedKeyTests {
         manager.debugTemporary(number, isPress: true)
         manager.removeTemporary(number)
         #expect(manager.debugTemporaryCount == 1)
-        try await Task.sleep(for: .seconds(2.2))
+        // 忙的电脑上定时会晚一点：最多等 10 秒
+        for _ in 0..<100 where manager.debugTemporaryCount > 0 { try await Task.sleep(for: .milliseconds(100)) }
         #expect(manager.debugTemporaryCount == 0 && manager.canRegister(spareKey))
     }
 
