@@ -18,8 +18,9 @@ echo "▸ 编译（$CONFIG）"
 # VELOS_OPTIMIZE=1：测试版也开编译优化（测长截图这类性能敏感的功能时用，速度和正式版一致）
 EXTRA=()
 if [[ "${VELOS_OPTIMIZE:-}" == "1" ]]; then EXTRA=(-Xswiftc -O); fi
-swift build -c "$CONFIG" --arch arm64 "${EXTRA[@]}"
-BIN_DIR="$(swift build -c "$CONFIG" --arch arm64 "${EXTRA[@]}" --show-bin-path)"
+# 部分系统（如 macOS 26/27 非交互环境）会拒绝嵌套 sandbox_apply，加 --disable-sandbox 保证可编译
+swift build --disable-sandbox -c "$CONFIG" --arch arm64 "${EXTRA[@]}"
+BIN_DIR="$(swift build --disable-sandbox -c "$CONFIG" --arch arm64 "${EXTRA[@]}" --show-bin-path)"
 
 echo "▸ 组装 $APP"
 rm -rf "$APP"

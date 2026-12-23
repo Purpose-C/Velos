@@ -9,4 +9,4 @@ EXTRA=()
 PLUGINS="$(xcode-select -p)/usr/lib/swift/host/plugins/testing"
 if [[ -d "$PLUGINS" ]]; then EXTRA=(-Xswiftc -plugin-path -Xswiftc "$PLUGINS"); fi
 
-swift test "${EXTRA[@]}" "$@"
+swift test --disable-sandbox "${EXTRA[@]}" "$@"
