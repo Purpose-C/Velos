@@ -1149,7 +1149,10 @@ enum DebugUITest {
         // Esc：长截图期间注册成临时全局快捷键（焦点在被截的 App 里），按下就取消；结束后注销
         let escape = session.debugInstallEscape()
         check("长截图期间 Esc 已注册", escape != nil && HotkeyManager.shared.debugTemporaryCount == 1)
-        if let escape { HotkeyManager.shared.debugPressTemporary(escape) }
+        if let escape {
+            HotkeyManager.shared.debugTemporary(escape, isPress: true)
+            HotkeyManager.shared.debugTemporary(escape, isPress: false)
+        }
         try? await Task.sleep(for: .milliseconds(300))
         check("按 Esc 取消长截图，Esc 随即注销", HotkeyManager.shared.debugTemporaryCount == 0)
         check("取消：长截图界面全部关闭", finished && !session.debugBar.isVisible && !session.debugOverlay.isVisible

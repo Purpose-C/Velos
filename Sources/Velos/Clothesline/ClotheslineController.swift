@@ -70,6 +70,7 @@ final class ClotheslineController {
 
     func start() {
         ScreenshotHistory.removeLegacyLinks()
+        ClotheslineQuickLook.shared.cards = { [weak self] in self?.model.items.map(\.entry) ?? [] }
         ClotheslineQuickLook.shared.cardFrame = { [weak self] entry in self?.photoFrame(of: entry) }
         ClotheslineQuickLook.shared.cardImage = { [weak self] entry in self?.model.items.first { $0.id == entry.url }?.thumb }
         let prefs = Preferences.shared
@@ -353,7 +354,7 @@ final class ClotheslineController {
         model.coachingText = nil
         model.clearSelection()
         panel?.ignoresMouseEvents = true
-        ClotheslineQuickLook.shared.lineHidden()
+        ClotheslineQuickLook.shared.pointerOver(nil)
         ClotheslineUndo.shared.pointerOnLine(false)
         hoveredID = nil
         updateDeleteKey(pointerOnLine: false)
@@ -483,7 +484,13 @@ final class ClotheslineController {
            !isRevealed || panel?.screen?.displayID != screens[index].displayID {
             reveal(on: screens[index], onPurpose: false)
         } else if isRevealed {
-            if moved { updateWhileRevealed(point) }
+            if moved {
+                updateWhileRevealed(point)
+            } else if pointerWasInside {
+                // 鼠标停着、卡片可能还在动（慢的电脑上鼠标先到、卡片后排好；取下一张，旁边的挪过来）：一直重新认。
+                // 鼠标没自己进过绳子就不认：刚截完图卡片正好落在鼠标底下，这时打字的空格不能被借走
+                updateHover(point)
+            }
         } else {
             updateMonitoring(held: held)
         }
@@ -511,7 +518,7 @@ final class ClotheslineController {
     /// 拖放过程中收不到鼠标移动，不在这里还的话，放进聊天框后按空格会打开预览而不是打出空格
     func releaseHoverKeys() {
         hoveredID = nil
-        ClotheslineQuickLook.shared.pointerOver([], index: nil)
+        ClotheslineQuickLook.shared.pointerOver(nil)
         updateDeleteKey(pointerOnLine: false)
     }
 
@@ -524,29 +531,36 @@ final class ClotheslineController {
         lingerAfterAction()
     }
 
-    /// 绳子放下来：鼠标在卡片上时面板接收点击，其他地方点击穿透；鼠标离开绳子一会儿就收起
-    private func updateWhileRevealed(_ point: CGPoint) {
+    /// 鼠标指着哪张：在卡片上时面板接收点击、借用空格和 Delete，其他地方点击穿透、键还给系统
+    private func updateHover(_ point: CGPoint) {
         guard let panel else { return }
+        // 截图、录屏的选区界面盖在绳子上面，它自己也用空格、Delete、⌘Z：这时候不抢
+        let onLine = zone.contains(point) && !CaptureCoordinator.shared.isSelecting
         if !ClotheslineGrabView.isDragging {
             let local = panel.convertPoint(fromScreen: point)
             let flipped = CGPoint(x: local.x, y: panel.frame.height - local.y)
             // 按从左到右找：钉住的在前面，别的从它们后面滑过时算钉住的那张
-            let hit = model.items.first { model.hitRects[$0.id]?.insetBy(dx: -4, dy: -4).contains(flipped) == true }?.id
+            let hit = onLine ? model.items.first { model.hitRects[$0.id]?.insetBy(dx: -4, dy: -4).contains(flipped) == true } : nil
             var overCard = hit != nil
             // 比一屏多时：从绳子上方到照片下沿这一整条（包括空隙）都接收鼠标，在哪里都能滑
-            if !overCard, model.items.count > model.visibleCount {
+            if !overCard, onLine, model.items.count > model.visibleCount {
                 let band = model.hitRects.values.reduce(CGRect.null) { $0.union($1) }
                 overCard = !band.isNull && flipped.x >= 0 && flipped.x <= panel.frame.width && flipped.y >= 0 && flipped.y <= band.maxY + 4
             }
             if panel.ignoresMouseEvents == overCard { panel.ignoresMouseEvents = !overCard }
             // 鼠标停在卡片上时借用空格键（快速查看），离开就还回去
-            ClotheslineQuickLook.shared.pointerOver(model.items.map(\.entry), index: hit.flatMap { id in model.items.firstIndex { $0.id == id } })
-            hoveredID = hit
+            ClotheslineQuickLook.shared.pointerOver(hit?.entry)
+            hoveredID = hit?.id
         }
-        ClotheslineUndo.shared.pointerOnLine(zone.contains(point))
-        updateDeleteKey(pointerOnLine: zone.contains(point))
+        ClotheslineUndo.shared.pointerOnLine(onLine)
+        updateDeleteKey(pointerOnLine: onLine)
+    }
+
+    /// 绳子放下来、鼠标动了：重新认指着哪张；鼠标离开绳子一会儿就收起
+    private func updateWhileRevealed(_ point: CGPoint) {
+        updateHover(point)
         if zone.contains(point) {
-            pointerWasInside = true
+            pointerWasInside = !CaptureCoordinator.shared.isSelecting   // 选截图区域时划过绳子不算自己进过
             retractTimer?.invalidate()
             retractTimer = nil
         } else if retractTimer == nil, !(openedOnPurpose && !pointerWasInside), !isPeeking, model.selectedIDs.isEmpty {

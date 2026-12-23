@@ -35,9 +35,19 @@ final class HotkeyManager {
     /// 已按下、尚未松开的快捷键：用来忽略按住不放时可能出现的重复按下事件
     private var held: Set<Action> = []
     private var handlerRef: EventHandlerRef?
-    /// 临时快捷键（例如长截图期间的 Esc）：编号从 100 开始，和三个固定动作区分开
-    private var temporary: [UInt32: (ref: EventHotKeyRef, handler: () -> Void, onRelease: (() -> Void)?)] = [:]
+    /// 借来的键（长截图期间的 Esc，晾衣绳上的空格、Delete、⌘Z）：编号从 100 开始，和固定动作区分开
+    private struct Temporary {
+        let hotkey: Hotkey
+        let ref: EventHotKeyRef
+        /// nil：已经不用了，等手指松开就还给系统
+        var onPress: (() -> Void)?
+        var onRelease: ((TimeInterval) -> Void)?
+        var isDown = false
+    }
+    private var temporary: [UInt32: Temporary] = [:]
     private var nextTemporaryID: UInt32 = 100
+    /// 借不到的键（记日志用：鼠标停在绳子上时会一直重试，同一个键只记一次）
+    private var refused: Set<Hotkey> = []
 
     /// 'VELO'，用来区分是不是本程序注册的快捷键
     private static let signature: OSType = 0x5645_4C4F
@@ -97,24 +107,49 @@ final class HotkeyManager {
         register(action)
     }
 
-    /// 注册一个临时快捷键（例如长截图期间按 Esc 取消）。注册期间这个按键只交给 Velos，不会传给当前 App。
-    /// - Returns: 编号，用 removeTemporary 注销；注册失败（被别的程序占用）时返回 nil
-    /// - Parameter onRelease: 松开按键时（例如按住空格预览、松开就关）
-    func addTemporary(keyCode: Int, modifiers: UInt32 = 0, onRelease: (() -> Void)? = nil,
+    /// 借一个键（例如长截图期间按 Esc 取消）。借用期间这个按键只交给 Velos，不会传给当前 App。
+    /// - Returns: 编号，用 removeTemporary 还回去；借不到（被别的程序占用）时返回 nil
+    /// - Parameters:
+    ///   - onRelease: 松开时，给出真正松开的时刻（系统启动后多少秒；例如按住空格预览、松开就关）
+    ///   - handler: 按下时（按住不放只算一次）
+    func addTemporary(keyCode: Int, modifiers: UInt32 = 0, onRelease: ((TimeInterval) -> Void)? = nil,
                       handler: @escaping () -> Void) -> UInt32? {
         installHandlerIfNeeded()
-        let number = nextTemporaryID
-        nextTemporaryID += 1
+        let hotkey = Hotkey(keyCode: UInt32(keyCode), carbonModifiers: modifiers)
+        // 上次借的还没松开：接着用（正按着的这一下不算新的按下）
+        if let number = temporary.first(where: { $0.value.hotkey == hotkey && $0.value.onPress == nil })?.key {
+            temporary[number]?.onPress = handler
+            temporary[number]?.onRelease = onRelease
+            return number
+        }
         var ref: EventHotKeyRef?
-        let id = EventHotKeyID(signature: Self.signature, id: number)
-        guard RegisterEventHotKey(UInt32(keyCode), modifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr, let ref else {
+        let id = EventHotKeyID(signature: Self.signature, id: nextTemporaryID)
+        let status = RegisterEventHotKey(hotkey.keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        guard status == noErr, let ref else {
+            if refused.insert(hotkey).inserted {
+                Log.hotkey.error("借用 \(hotkey.displayString, privacy: .public) 失败：\(status)")
+            }
             return nil
         }
-        temporary[number] = (ref, handler, onRelease)
-        return number
+        refused.remove(hotkey)
+        defer { nextTemporaryID += 1 }
+        temporary[nextTemporaryID] = Temporary(hotkey: hotkey, ref: ref, onPress: handler, onRelease: onRelease)
+        return nextTemporaryID
     }
 
+    /// 把键还给系统。手指还按着就等松开再还：马上还的话，按住不放产生的重复按键会漏给前面的 App
+    /// （在绳上按 Delete 取下一张，手慢一点，聊天框里的字也跟着被删）
     func removeTemporary(_ number: UInt32) {
+        guard temporary[number]?.isDown == true else { return giveBack(number) }
+        temporary[number]?.onPress = nil
+        temporary[number]?.onRelease = nil
+        // 万一收不到松开（正按着时锁屏了）：最多再占 2 秒，不能一直扣着用户的键
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            if self?.temporary[number]?.onPress == nil { self?.giveBack(number) }
+        }
+    }
+
+    private func giveBack(_ number: UInt32) {
         if let entry = temporary.removeValue(forKey: number) { UnregisterEventHotKey(entry.ref) }
     }
 
@@ -122,7 +157,10 @@ final class HotkeyManager {
     var debugAllPaused: Bool { allPaused }
     var debugRegisteredCount: Int { registered.count }
     var debugTemporaryCount: Int { temporary.count }
-    func debugPressTemporary(_ number: UInt32) { handle(id: number, isPress: true) }
+    /// 假装按下 / 松开借来的键
+    func debugTemporary(_ number: UInt32, isPress: Bool, at time: TimeInterval = GetCurrentEventTime()) {
+        handle(id: number, isPress: isPress, at: time)
+    }
     #endif
 
     // MARK: - 注册
@@ -169,16 +207,25 @@ final class HotkeyManager {
                 return OSStatus(eventNotHandledErr)
             }
             let isPress = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            // 按键自己带着真正按下、松开的时刻，Velos 忙着、处理得晚也不变；万一系统给的不像样就算现在
+            let now = GetCurrentEventTime(), time = GetEventTime(event)
             MainActor.assumeIsolated {
-                HotkeyManager.shared.handle(id: hotKeyID.id, isPress: isPress)
+                HotkeyManager.shared.handle(id: hotKeyID.id, isPress: isPress, at: (now - 10...now).contains(time) ? time : now)
             }
             return noErr
         }, eventTypes.count, &eventTypes, nil, &handlerRef)
     }
 
-    private func handle(id: UInt32, isPress: Bool) {
+    private func handle(id: UInt32, isPress: Bool, at time: TimeInterval) {
         if let entry = temporary[id] {
-            if isPress { entry.handler() } else { entry.onRelease?() }
+            temporary[id]?.isDown = isPress
+            if entry.onPress == nil {
+                if !isPress { giveBack(id) }   // 早就不用了，等的就是松开
+            } else if !isPress {
+                entry.onRelease?(time)
+            } else if !entry.isDown {
+                entry.onPress?()
+            }
             return
         }
         guard let action = Action(rawValue: id) else { return }

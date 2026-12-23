@@ -15,6 +15,9 @@ final class CaptureCoordinator {
     var recordingHotkey: Hotkey { Preferences.shared.recordingHotkey }
     var translateHotkey: Hotkey { Preferences.shared.translateHotkey }
 
+    /// 截图、截屏翻译、录屏的选区界面开着
+    var isSelecting: Bool { screenshotSession != nil || recordingSession != nil }
+
     func hotkey(for action: HotkeyManager.Action) -> Hotkey {
         Preferences.shared[keyPath: action.preferenceKeyPath]
     }

@@ -12,7 +12,7 @@ import Quartz
 /// - 点按空格（预览出来前后很快就松开）：预览一直开着；再点按一次空格关上（Esc 也行）
 /// - 预览开着时 ← → 看绳上前一张、后一张
 ///
-/// 空格只在鼠标停在卡片上（或预览开着）时借用：注册成临时的全局快捷键，这时按空格不会传给当前的 App；
+/// 空格只在鼠标停在卡片上（或正看着预览）时借用：注册成临时的全局快捷键，这时按空格不会传给当前的 App；
 /// 鼠标一离开卡片就还回去，平时打字完全不受影响。不需要辅助功能权限。
 /// 预览窗口要成为焦点窗口才能接收 Esc、方向键，所以打开时把 Velos 切到前台，关上后把焦点还给原来的 App。
 @MainActor
@@ -20,105 +20,127 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
     static let shared = ClotheslineQuickLook()
 
     /// 预览出来后按住超过这么久再松开 = 按住看；更短 = 点按（预览一直开着）
-    static let holdThreshold: TimeInterval = 0.3
+    nonisolated static let holdThreshold: TimeInterval = 0.3
 
-    private var urls: [URL] = []
-    /// 和 urls 一一对应：用来找卡片在屏幕上的位置和它的缩略图
-    private var entries: [ScreenshotHistory.Entry] = []
+    typealias Item = (entry: ScreenshotHistory.Entry, url: URL)
+    /// 预览里能翻的图和各自的副本（文件名是「截图 2026-11-14 14.03.01.png」，预览标题好看）。
+    /// 关上后也留着：缩回卡片的动画还要问，下次打开时换掉
+    private var items: [Item] = []
+    /// 正在看第几张
+    private var current = 0
+    /// 绳上现在挂着的全部（由晾衣绳提供）：按空格的那一刻才问，← → 可以翻
+    var cards: (() -> [ScreenshotHistory.Entry])?
     /// 卡片在屏幕上的位置（由晾衣绳提供）：预览从这张卡片放大出来，关上时缩回到这里，和访达里一样
     var cardFrame: ((ScreenshotHistory.Entry) -> CGRect?)?
     /// 卡片上的缩略图：放大、缩回的动画里显示它
     var cardImage: ((ScreenshotHistory.Entry) -> NSImage?)?
-    /// 鼠标停在哪张卡片上：按空格就看这张（绳上的全部截图，← → 可以翻）
-    private var hovered: (entries: [ScreenshotHistory.Entry], index: Int)?
+    /// 鼠标停在哪张卡片上：按空格就看这张
+    private var hovered: ScreenshotHistory.Entry?
     private var spaceKey: UInt32?
-    private var spaceDown = false
-    /// 这次按下空格打开的预览出来的时刻（按住看：松开时关）；nil 表示这次按下不是打开
-    private var openedAt: Date?
+    /// 这次按下空格打开的预览出来的时刻（和按键的时刻是同一个钟）；nil 表示这次按下不是打开
+    private var openedAt: TimeInterval?
     /// 打开预览前在前台的 App：关上后把焦点还回去
     private var frontmost: FrontmostAppGuard?
+    /// 打开预览前正在打字的文字框（Velos 自己的窗口里）：关上后把键盘还给它
+    private var typing: [NSTextView] = []
 
-    var isOpen: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
+    /// 打开了、还没关。关上的动画放完之前窗口还在，所以自己记着，不只看窗口
+    private var isShowing = false
+    var isOpen: Bool { isShowing && QLPreviewPanel.shared().isVisible }
+
+    private override init() {
+        super.init()
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+                guard note.object is QLPreviewPanel else { return }
+                MainActor.assumeIsolated { ClotheslineQuickLook.shared.updateSpaceKey() }
+            }
+        }
+    }
 
     // MARK: - 空格借还
 
-    /// 鼠标停到了卡片上（nil 表示不在任何卡片上）：在卡片上或预览开着时借用空格，否则还回去
-    func pointerOver(_ entries: [ScreenshotHistory.Entry], index: Int?) {
-        if let index, entries.indices.contains(index) {
-            hovered = (entries, index)
-        } else {
-            hovered = nil
-        }
-        updateSpaceKey()
-    }
-
-    /// 绳子收起：不再有卡片可看（预览开着时空格留着，用来关预览）
-    func lineHidden() {
-        hovered = nil
+    /// 鼠标停到了这张卡片上（nil 表示不在任何卡片上，或绳子收起了）：在卡片上或正看着预览时借用空格，否则还回去
+    func pointerOver(_ entry: ScreenshotHistory.Entry?) {
+        hovered = entry
         updateSpaceKey()
     }
 
     private func updateSpaceKey() {
-        let wanted = hovered != nil || isOpen
+        // 正按着打开的：等松开。松开以后只在键盘归预览时借：点到聊天窗口里对着图写回复，空格要打得出来，预览也不能因此关掉
+        let wanted = hovered != nil || openedAt != nil || (isOpen && QLPreviewPanel.shared().isKeyWindow)
         if wanted, spaceKey == nil {
-            spaceKey = HotkeyManager.shared.addTemporary(keyCode: kVK_Space, onRelease: { [weak self] in self?.spaceReleased() }) {
+            spaceKey = HotkeyManager.shared.addTemporary(keyCode: kVK_Space, onRelease: { [weak self] in self?.spaceReleased(at: $0) }) {
                 [weak self] in self?.spacePressed()
             }
         } else if !wanted, let number = spaceKey {
             HotkeyManager.shared.removeTemporary(number)
             spaceKey = nil
-            spaceDown = false
         }
     }
 
     private func spacePressed() {
-        guard !spaceDown else { return }   // 按住不放的重复不算
-        spaceDown = true
         if isOpen {
-            // 预览开着（之前点按打开的）：这一下是关
-            openedAt = nil
-            close()
+            close()   // 预览开着（之前点按打开的）：这一下是关
         } else if let hovered {
-            show(hovered.entries, at: hovered.index)
-            // 从预览真正出来算起：系统打开预览要 0.1～0.5 秒，从按下就算的话，
-            // 点按一下松开时可能已经超过 holdThreshold，被当成「按住看」马上关掉
-            openedAt = Date()
+            show(hovered)
         }
     }
 
-    private func spaceReleased() {
-        spaceDown = false
-        defer { openedAt = nil }
-        // 按住看：预览出来后又按了一会儿才松开 → 关；很快就松开 → 点按，预览一直开着
-        if let openedAt, Date().timeIntervalSince(openedAt) >= Self.holdThreshold, isOpen {
-            close()
-        }
+    private func spaceReleased(at time: TimeInterval) {
+        guard let openedAt else { return }
+        self.openedAt = nil
+        let held = Self.isHold(openedAt: openedAt, releasedAt: time)
+        Log.capture.notice("晾衣绳：预览出来 \(time - openedAt, format: .fixed(precision: 2)) 秒后松开空格，\(held ? "关上" : "一直开着", privacy: .public)")
+        if held { close() }
+        updateSpaceKey()
+    }
+
+    /// 按住看还是点按：预览出来后又按了一会儿才松开，是按住看。
+    /// - 从预览真正出来算起：系统打开预览要 0.1～0.5 秒，从按下就算的话，点按也会超过 holdThreshold，预览闪一下就没了
+    /// - 松开的时刻要用按键自己带的，不用「轮到 Velos 处理」的时刻：慢一点的电脑上 Velos 正忙着打开预览，
+    ///   处理得晚，点按也会被当成按住
+    nonisolated static func isHold(openedAt: TimeInterval, releasedAt: TimeInterval) -> Bool {
+        releasedAt - openedAt >= holdThreshold
     }
 
     // MARK: - 预览窗口
 
-    /// 打开预览。文件用拖拽用的副本（文件名是「截图 2026-11-14 14.03.01.png」，预览标题好看）
-    func show(_ entries: [ScreenshotHistory.Entry], at index: Int) {
-        let urls = entries.compactMap { ScreenshotHistory.shared.sharingFile(for: $0) }
-        guard urls.count == entries.count, let panel = QLPreviewPanel.shared() else { return }
-        self.urls = urls
-        self.entries = entries
-        editedBaseline = Dictionary(urls.map { ($0, Self.modificationDate($0)) }, uniquingKeysWith: { first, _ in first })
+    private func show(_ entry: ScreenshotHistory.Entry) {
+        guard let panel = QLPreviewPanel.shared(),
+              let (items, index) = Self.previewable(cards?() ?? [], from: entry, copy: ScreenshotHistory.shared.sharingFile)
+        else { return Log.capture.error("晾衣绳：指着的这张打不开预览") }
+        self.items = items
+        current = index
+        editedBaseline = Self.modificationDates(items)
         if !FrontmostAppGuard.isFrontmost {
             frontmost = FrontmostAppGuard()
             NSApp.takeFront()
         }
-        // 快速查看按响应链找谁来提供内容；Velos 没有焦点窗口时问到 AppDelegate，它转给这里
+        // 快速查看按响应链找谁来提供内容，问到 AppDelegate 就转给这里。但键盘在 Velos 自己的文字框里时（翻译窗口的原文、
+        // 编辑窗口打字）先问到文字框，它会接过去，图就出不来：请它先放下键盘
+        typing = NSApp.windows.compactMap { $0.isVisible ? $0.firstResponder as? NSTextView : nil }
+        for editor in typing { editor.window?.makeFirstResponder(nil) }
+        panel.collectionBehavior.insert(.fullScreenAuxiliary)   // 盖得在全屏 App 上面（系统默认不行，绳子自己是行的）
         panel.updateController()
         panel.reloadData()
         panel.currentPreviewItemIndex = index
         panel.makeKeyAndOrderFront(nil)
+        isShowing = true
+        openedAt = GetCurrentEventTime()
         updateSpaceKey()
         Log.capture.notice("晾衣绳：快速查看第 \(index + 1) 张")
     }
 
+    /// 能翻的有哪些、从第几张看起。副本做不出来的（原图被清理软件删了、磁盘满了）跳过，不连累别的；指着的那张自己不行才打不开
+    static func previewable(_ entries: [ScreenshotHistory.Entry], from hovered: ScreenshotHistory.Entry,
+                            copy: (ScreenshotHistory.Entry) -> URL?) -> (items: [Item], index: Int)? {
+        let items = entries.compactMap { entry in copy(entry).map { Item(entry: entry, url: $0) } }
+        return items.firstIndex { $0.entry.url == hovered.url }.map { (items, $0) }
+    }
+
     func close() {
-        guard QLPreviewPanel.sharedPreviewPanelExists() else { return }
+        guard isShowing else { return }
         // close（而不是 orderOut）：系统会播放缩回到卡片的动画
         QLPreviewPanel.shared().close()
         didClose()
@@ -126,7 +148,11 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
 
     /// 预览关上了（空格、Esc、点关闭按钮）：焦点还给原来的 App，空格按需还回去
     private func didClose() {
+        guard isShowing else { return }
+        isShowing = false
         saveEdits()
+        for editor in typing where editor.window?.firstResponder === editor.window { editor.window?.makeFirstResponder(editor) }
+        typing = []
         // 看完：绳子多等几秒再收
         ClotheslineController.shared.lingerAfterAction()
         frontmost?.restorePreviousApp()   // 看的时候自己切到了别的 App：不抢回来
@@ -140,11 +166,15 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
     private var editedBaseline: [URL: Date?] = [:]
 
     private func saveEdits() {
-        for (index, url) in urls.enumerated() where entries.indices.contains(index) {
-            guard let before = editedBaseline[url], Self.modificationDate(url) != before else { continue }
-            ScreenshotHistory.shared.replace(entries[index], withContentsOf: url)
+        for item in items {
+            guard let before = editedBaseline[item.url], Self.modificationDate(item.url) != before else { continue }
+            ScreenshotHistory.shared.replace(item.entry, withContentsOf: item.url)
         }
-        editedBaseline = Dictionary(urls.map { ($0, Self.modificationDate($0)) }, uniquingKeysWith: { first, _ in first })
+        editedBaseline = Self.modificationDates(items)
+    }
+
+    private static func modificationDates(_ items: [Item]) -> [URL: Date?] {
+        Dictionary(items.map { ($0.url, modificationDate($0.url)) }, uniquingKeysWith: { first, _ in first })
     }
 
     private static func modificationDate(_ url: URL) -> Date? {
@@ -156,30 +186,31 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
     func take(_ panel: QLPreviewPanel) {
         panel.dataSource = self
         panel.delegate = self
+        // 中途换过手的话系统会从第一张重新开始：指定回正在看的那张
+        if items.indices.contains(current) { panel.currentPreviewItemIndex = current }
     }
 
     func release(_ panel: QLPreviewPanel) {
         saveEdits()
         panel.dataSource = nil
         panel.delegate = nil
-        urls = []
-        entries = []
-        editedBaseline = [:]
-        // Esc、关闭按钮关上的
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.isOpen else { return }
-            self.didClose()
+        // Esc、关闭按钮关上的（空格关的已经收尾了）：缩回去的动画长短不一，等窗口真的不在了再收尾
+        Task { @MainActor [weak self] in
+            while let self, self.isShowing {
+                if !panel.isVisible { return self.didClose() }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
     }
 
     // MARK: QLPreviewPanelDataSource
 
     nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
-        MainActor.assumeIsolated { urls.count }
+        MainActor.assumeIsolated { items.count }
     }
 
     nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
-        MainActor.assumeIsolated { urls.indices.contains(index) ? urls[index] as NSURL : nil }
+        MainActor.assumeIsolated { items.indices.contains(index) ? items[index].url as NSURL : nil }
     }
 
     // MARK: QLPreviewPanelDelegate
@@ -202,8 +233,8 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
     nonisolated func previewPanel(_ panel: QLPreviewPanel!, canEditItem item: QLPreviewItem!) -> Bool { true }
 
     private func entry(for item: QLPreviewItem?) -> ScreenshotHistory.Entry? {
-        guard let url = item?.previewItemURL, let index = urls.firstIndex(of: url), entries.indices.contains(index) else { return nil }
-        return entries[index]
+        guard let url = item?.previewItemURL else { return nil }
+        return items.first { $0.url == url }?.entry
     }
 
     /// ← → 看绳上前一张、后一张
@@ -217,7 +248,10 @@ final class ClotheslineQuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewP
         }
         return MainActor.assumeIsolated {
             let next = panel.currentPreviewItemIndex + step
-            if urls.indices.contains(next) { panel.currentPreviewItemIndex = next }
+            if items.indices.contains(next) {
+                current = next
+                panel.currentPreviewItemIndex = next
+            }
             return true
         }
     }
