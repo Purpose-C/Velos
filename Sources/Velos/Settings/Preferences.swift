@@ -76,7 +76,7 @@ final class Preferences: ObservableObject {
         case screenshotHotkey, recordingHotkey, translateHotkey
         case screenshotFullHotkey, recordingFullHotkey, translateFullHotkey
         case windowShadow
-        case clotheslineHotkey, clotheslineEnabled, clotheslineHover, clotheslineKeep
+        case clotheslineHotkey, clotheslineEnabled, clotheslineHover, clotheslineModifier, clotheslineKeep
         case defaultEngine, defaultTargetLanguage, translateAutoCopy
     }
 
@@ -107,8 +107,10 @@ final class Preferences: ObservableObject {
     var historyEnabled: Bool { clotheslineEnabled }
     /// 晾衣绳：最近的截图挂在屏幕顶上（数据就是「最近截图」）
     @Published var clotheslineEnabled: Bool { didSet { Self.save(clotheslineEnabled, .clotheslineEnabled) } }
-    /// 按住 ⌥ 把鼠标移到屏幕最上面时放下晾衣绳
+    /// 按住一个键把鼠标推到屏幕顶时放下晾衣绳
     @Published var clotheslineHover: Bool { didSet { Self.save(clotheslineHover, .clotheslineHover) } }
+    /// 按住哪个键
+    @Published var clotheslineModifier: ClotheslineModifier { didSet { Self.save(clotheslineModifier.rawValue, .clotheslineModifier) } }
     /// 绳上保留最新几张（ScreenshotHistory.keepChoices），钉住的不算
     @Published var clotheslineKeep: Int { didSet { Self.save(clotheslineKeep, .clotheslineKeep) } }
 
@@ -170,6 +172,7 @@ final class Preferences: ObservableObject {
         windowShadow = Self.load(.windowShadow, false)
         clotheslineEnabled = Self.load(.clotheslineEnabled, true)
         clotheslineHover = Self.load(.clotheslineHover, true)
+        clotheslineModifier = Self.loadEnum(.clotheslineModifier, ClotheslineModifier.option)
         clotheslineKeep = ScreenshotHistory.keep(Self.load(.clotheslineKeep, 0))
 
         recordingResolution = Self.loadEnum(.recordingResolution, RecordingResolution.native)
@@ -214,7 +217,7 @@ final class Preferences: ObservableObject {
         sync(\.imageFormat); sync(\.screenshotIncludesCursor)
         sync(\.screenshotCornerRadius); sync(\.screenshotCopyToClipboard); sync(\.screenshotSaveToFile)
         sync(\.screenshotShowThumbnail); sync(\.windowShadow)
-        sync(\.clotheslineEnabled); sync(\.clotheslineHover); sync(\.clotheslineKeep)
+        sync(\.clotheslineEnabled); sync(\.clotheslineHover); sync(\.clotheslineModifier); sync(\.clotheslineKeep)
         sync(\.recordingResolution); sync(\.recordingFrameRate)
         sync(\.recordSystemAudio); sync(\.recordMicrophone); sync(\.microphoneDeviceID); sync(\.recordingShowsCursor)
         sync(\.recordingCountdown); sync(\.highlightClicks)

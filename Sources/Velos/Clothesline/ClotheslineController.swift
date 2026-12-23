@@ -1,6 +1,6 @@
 // 晾衣绳的面板和放下 / 收起的规则参考 Tendedero（https://github.com/alejandrobujan/tendedero）的 LinePanel、AppDelegate，
 // Copyright (c) 2026 Alejandro Buján，MIT 许可证（全文见仓库根目录 THIRD_PARTY_NOTICES.md）。
-// 最大的改动：Tendedero 每秒查 30 次鼠标位置；这里改成只在鼠标动了时由系统通知（只听的事件分接），鼠标不动时完全不占 CPU。
+// 改动：Tendedero 一直每秒查 30 次鼠标位置；这里平时每秒看 10 次，键按着或绳子放下来时才看得勤，省电也更跟手。
 
 import AppKit
 import Carbon.HIToolbox
@@ -10,15 +10,15 @@ import SwiftUI
 /// 晾衣绳：最近的截图挂在屏幕顶上一根绳子上，平时藏在菜单栏后面。
 ///
 /// 怎么放下来：
-/// - 按住 ⌥ 把鼠标移到屏幕最上面（全屏 App 里也行；设置里可以关）
+/// - 按住 ⌥（设置里可以换成 ⌃ ⇧ ⌘，或关掉）把鼠标推到屏幕最上面，全屏 App 里也行
 /// - 快捷键（默认 ⌥F）或菜单「晾衣绳」：放下 / 收起
 /// 怎么收起：鼠标离开绳子 1 秒（刚在绳上做完一件事是 4 秒，好接着拖下一张）；点绳子外面任何地方（包括菜单栏）；再按一次快捷键。
 ///
-/// 怎么知道鼠标在哪：用「只听的事件分接」（CGEventTap，listenOnly）。系统每次鼠标移动、拖动都抄送一份过来，
-/// 不管鼠标在哪个 App、菜单栏还是全屏 App 上；只听不改，不影响任何 App 收到的事件。
-/// 鼠标不动时什么都收不到，CPU 为 0。（以前用的 NSEvent 全局监听只在鼠标下的 App 要移动事件时才收得到，
-/// 鼠标在菜单栏、很多 App 上时根本不知道，所以「移到上面不灵敏」。）
-/// 唯一会定时看一眼的情况：鼠标停在屏幕最上面、还没按 ⌥ 时，接下来几秒里每秒看 10 次 ⌥ 有没有按下（停着不动没有事件）。
+/// 怎么知道鼠标在哪：自己定时看一眼（鼠标位置、键按着没有），不需要任何权限，在谁的电脑上都一样。不要改回等系统通知：
+/// - 「只听的事件分接」（CGEventTap）要「输入监控」权限：一建系统就弹窗问「想接收来自任何应用程序的按键」，换谁都会犹豫；
+///   没答应的话照样建得起来，只是一直关着、什么都收不到（macOS 27.3 实测）。2.5～2.11 就是这样，绳子只在答应过的电脑上放得下来
+/// - NSEvent 全局监听不要权限，但以前用过，鼠标在菜单栏、很多 App 上时收不到移动
+///
 /// 收起后面板和缩略图全部释放，空闲内存不变。
 @MainActor
 final class ClotheslineController {
@@ -30,14 +30,13 @@ final class ClotheslineController {
     /// 用快捷键或菜单放下来的：鼠标还没进过绳子时不因为「鼠标不在绳子上」收起
     private var openedOnPurpose = false
     private var pointerWasInside = false
-    private var moveMonitors: [Any] = []
+    private var revealedAt = Date.distantPast
     private var clickMonitors: [Any] = []
-    /// 只听的事件分接（拿不到时退回 NSEvent 全局监听）
-    private var eventTap: CFMachPort?
-    private var eventTapSource: CFRunLoopSource?
-    /// 鼠标停在屏幕最上面、还没按 ⌥：短时间看 ⌥ 有没有按下
-    private var edgeWatch: Timer?
-    private var edgeWatchUntil = Date.distantPast
+    /// 定时看一眼鼠标
+    private var pointerTimer: Timer?
+    private var stayAwake: NSObjectProtocol?
+    private var lastPoint: CGPoint?
+    private var push = TopEdgePush()
     private var retractTimer: Timer?
     private var releaseTask: Task<Void, Never>?
     private var observers: Set<AnyCancellable> = []
@@ -152,7 +151,7 @@ final class ClotheslineController {
             guard let self, self.isEnabled, !self.isRevealed else { return }
             AppIdentity.defaults.set(true, forKey: Self.introKey)
             let hotkey = Preferences.shared.clotheslineHotkey.displayString
-            self.model.coachingText = "按住 ⌥ 推到屏幕顶，或按 \(hotkey)"
+            self.model.coachingText = "按住 \(Preferences.shared.clotheslineModifier.symbol) 推到屏幕顶，或按 \(hotkey)"
             self.reveal(on: Self.screenUnderPointer(), onPurpose: true)
             Log.capture.notice("晾衣绳：第一次使用，放下来介绍一下")
             try? await Task.sleep(for: .seconds(9))
@@ -297,7 +296,9 @@ final class ClotheslineController {
 
     /// 快捷键、菜单：放下或收起
     func toggle() {
-        if isRevealed {
+        // 鼠标正好在屏幕顶上时按 ⌥F：⌥ 一按下绳子就放下来了，紧接着的 F 是想打开它，不是收起
+        let justPushed = !openedOnPurpose && Date().timeIntervalSince(revealedAt) < 0.5
+        if isRevealed, !justPushed {
             hide()
         } else if isEnabled {
             reveal(on: Self.screenUnderPointer(), onPurpose: true)
@@ -308,7 +309,7 @@ final class ClotheslineController {
         guard isEnabled, let screen else { return }
         releaseTask?.cancel()
         releaseTask = nil
-        stopEdgeWatch()
+        revealedAt = Date()
         openedOnPurpose = onPurpose
         pointerWasInside = false
         updateCapacity(for: screen)
@@ -328,7 +329,7 @@ final class ClotheslineController {
         installClickMonitors()
         updateMonitoring()
         SoundEffects.warmUp()   // 绳上的操作会响：先把音频通道打开
-        Log.capture.notice("晾衣绳：放下来（\(onPurpose ? "快捷键或菜单" : "按住 ⌥ 移到最上面，或刚截了图", privacy: .public)），\(self.model.items.count) 张")
+        Log.capture.notice("晾衣绳：放下来（\(onPurpose ? "快捷键或菜单" : "推到屏幕顶，或刚截了图", privacy: .public)），\(self.model.items.count) 张")
     }
 
     /// 在绳上做完一件事：多等几秒再收（期间鼠标回到绳子上就不收，再离开时照常收起）
@@ -430,136 +431,62 @@ final class ClotheslineController {
         }
     }
 
-    // MARK: - 鼠标（只靠系统通知，不轮询）
+    // MARK: - 鼠标（定时看一眼，不需要任何权限）
 
-    /// 开着晾衣绳就听鼠标（移动、拖动）：要知道有没有按住 ⌥ 移到顶部、有没有离开绳子。关掉晾衣绳就整个撤掉
-    private func updateMonitoring() {
-        let wanted = isRevealed || isEnabled
-        if wanted, eventTap == nil, moveMonitors.isEmpty {
-            startListening()
-        } else if !wanted {
-            stopListening()
+    private var canPush: Bool { isEnabled && Preferences.shared.clotheslineHover }
+
+    /// 看不看、看多勤。绳子收着：每秒看 10 次键按下没有；键按着、或绳子放下来了：每秒 60 次，跟得上手。
+    /// 绳子收着、又没开「鼠标推到屏幕顶放下」：完全不看
+    private func updateMonitoring(held: Bool = false) {
+        if isRevealed || (canPush && held) {
+            watchPointer(every: 1.0 / 60)
+        } else {
+            watchPointer(every: canPush ? 0.1 : nil)
         }
     }
 
-    private func startListening() {
-        let types: [CGEventType] = [.mouseMoved, .leftMouseDragged]
-        let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << CGEventMask($1.rawValue)) }
-        // 只听（listenOnly）：不修改、不拦截任何事件。只听鼠标不听键盘，不需要「输入监控」权限
-        let callback: CGEventTapCallBack = { _, type, event, _ in
-            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                MainActor.assumeIsolated { ClotheslineController.shared.reenableTap() }
-            } else {
-                let flags = event.flags
-                MainActor.assumeIsolated {
-                    ClotheslineController.shared.pointerMoved(to: NSEvent.mouseLocation, option: flags.contains(.maskAlternate))
-                }
-            }
-            return Unmanaged.passUnretained(event)
-        }
-        if let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
-                                       eventsOfInterest: mask, callback: callback, userInfo: nil),
-           let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) {
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
-            eventTap = tap
-            eventTapSource = source
-            Log.capture.notice("晾衣绳：开始听鼠标（事件分接）")
+    /// - Parameter interval: nil 表示不看了
+    private func watchPointer(every interval: TimeInterval?) {
+        guard pointerTimer?.timeInterval != interval else { return }
+        pointerTimer?.invalidate()
+        pointerTimer = nil
+        guard let interval else {
+            if let stayAwake { ProcessInfo.processInfo.endActivity(stayAwake) }
+            stayAwake = nil
             return
         }
-        // 拿不到事件分接（极少见）：退回 NSEvent 全局监听（鼠标在有些地方时收不到）
-        Log.capture.error("晾衣绳：事件分接不可用，改用 NSEvent 监听")
-        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        let handler: (NSEvent) -> Void = { event in
-            let flags = event.modifierFlags
-            MainActor.assumeIsolated {
-                ClotheslineController.shared.pointerMoved(to: NSEvent.mouseLocation, option: flags.contains(.option))
-            }
+        // 系统会让后台的 App 打盹（App Nap），定时器跟着变慢，绳子就时灵时不灵：看鼠标期间不许打盹，电脑照常能睡眠
+        stayAwake = stayAwake ?? ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                                       reason: "看鼠标有没有推到屏幕顶")
+        let timer = Timer(timeInterval: interval, repeats: true) { _ in
+            MainActor.assumeIsolated { ClotheslineController.shared.lookAtPointer() }
         }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: handler) { moveMonitors.append(global) }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { handler($0); return $0 }) {
-            moveMonitors.append(local)
-        }
-    }
-
-    private func stopListening() {
-        if let eventTap {
-            CGEvent.tapEnable(tap: eventTap, enable: false)
-            if let eventTapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), eventTapSource, .commonModes) }
-            CFMachPortInvalidate(eventTap)
-        }
-        eventTap = nil
-        eventTapSource = nil
-        moveMonitors.forEach(NSEvent.removeMonitor)
-        moveMonitors.removeAll()
-        stopEdgeWatch()
-    }
-
-    /// 系统嫌处理太慢（或用户输入）时会暂停事件分接：再打开
-    private func reenableTap() {
-        if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
-    }
-
-    /// 鼠标动了（系统抄送过来的）
-    /// - Parameter option: 按着 ⌥
-    func pointerMoved(to point: CGPoint, option: Bool? = nil) {
-        let held = option ?? NSEvent.modifierFlags.contains(.option)
-        if isRevealed {
-            updateWhileRevealed(point)
-        } else {
-            checkTopEdge(point, option: held)
-        }
-    }
-
-    /// 鼠标是不是碰到了这块屏幕最上面那一条（3 点高）。注意：鼠标在最上面一行时，坐标的 y 正好等于屏幕的 maxY，
-    /// 而 CGRect.contains 不算上边线，所以这里两头都算进去（以前漏了这一点，碰到最上沿反而不算）
-    static func isAtTopEdge(_ point: CGPoint, of screen: NSScreen) -> Bool {
-        let frame = screen.frame
-        return point.x >= frame.minX && point.x <= frame.maxX && point.y >= frame.maxY - 3 && point.y <= frame.maxY + 1
-    }
-
-    /// 鼠标碰到哪块屏幕的最上沿（多块屏幕时按 x 找，上沿那一行可能不被 frame.contains 算进去）
-    static func screenAtTopEdge(_ point: CGPoint) -> NSScreen? {
-        NSScreen.screens.first { isAtTopEdge(point, of: $0) }
-    }
-
-    /// 绳子收着：鼠标到了屏幕最上面、按着 ⌥（没按着鼠标键）就放下来。全屏 App 里也一样
-    private func checkTopEdge(_ point: CGPoint, option: Bool) {
-        guard isEnabled, Preferences.shared.clotheslineHover, NSEvent.pressedMouseButtons == 0,
-              let screen = Self.screenAtTopEdge(point), !ClotheslineOverview.isUp() else {
-            return stopEdgeWatch()
-        }
-        if option {
-            stopEdgeWatch()
-            reveal(on: screen, onPurpose: false)
-        } else {
-            // 鼠标先到了顶上、还没按 ⌥：停着不动就没有事件了，接下来 3 秒里每秒看 10 次 ⌥
-            startEdgeWatch()
-        }
-    }
-
-    private func startEdgeWatch() {
-        edgeWatchUntil = Date().addingTimeInterval(3)
-        guard edgeWatch == nil else { return }
-        let timer = Timer(timeInterval: 0.1, repeats: true) { _ in
-            MainActor.assumeIsolated { ClotheslineController.shared.edgeWatchTick() }
-        }
+        timer.tolerance = interval / 2   // 可以晚一点点，让系统凑在一起做，省电
         RunLoop.main.add(timer, forMode: .common)
-        edgeWatch = timer
+        pointerTimer = timer
     }
 
-    private func edgeWatchTick() {
-        let point = NSEvent.mouseLocation
-        guard !isRevealed, Date() < edgeWatchUntil, let screen = Self.screenAtTopEdge(point) else { return stopEdgeWatch() }
-        if NSEvent.modifierFlags.contains(.option), NSEvent.pressedMouseButtons == 0 {
-            stopEdgeWatch()
-            reveal(on: screen, onPurpose: false)
+    private func lookAtPointer() {
+        #if DEBUG
+        if debugIgnoresRealPointer { return }
+        #endif
+        pointer(at: NSEvent.mouseLocation, held: NSEvent.modifierFlags.contains(Preferences.shared.clotheslineModifier.flag))
+    }
+
+    /// - Parameter held: 设置里选的那个键按着
+    private func pointer(at point: CGPoint, held: Bool) {
+        let moved = point != lastPoint
+        lastPoint = point
+        let screens = held ? NSScreen.screens : []
+        if canPush, let index = push.update(to: point, held: held, dragging: NSEvent.pressedMouseButtons != 0,
+                                            at: ProcessInfo.processInfo.systemUptime, screens: screens.map(\.frame)),
+           !isRevealed || panel?.screen?.displayID != screens[index].displayID {
+            reveal(on: screens[index], onPurpose: false)
+        } else if isRevealed {
+            if moved { updateWhileRevealed(point) }
+        } else {
+            updateMonitoring(held: held)
         }
-    }
-
-    private func stopEdgeWatch() {
-        edgeWatch?.invalidate()
-        edgeWatch = nil
     }
 
     // MARK: - Delete 取下（鼠标在绳子上、有选中的或指着一张时才借用 Delete 键，离开就还回去）
@@ -600,8 +527,6 @@ final class ClotheslineController {
     /// 绳子放下来：鼠标在卡片上时面板接收点击，其他地方点击穿透；鼠标离开绳子一会儿就收起
     private func updateWhileRevealed(_ point: CGPoint) {
         guard let panel else { return }
-        // 调度中心开了：立刻让开（不然会接走本来要拖到另一个桌面的窗口）
-        if ClotheslineOverview.isUp() { return hide() }
         if !ClotheslineGrabView.isDragging {
             let local = panel.convertPoint(fromScreen: point)
             let flipped = CGPoint(x: local.x, y: panel.frame.height - local.y)
@@ -688,10 +613,11 @@ final class ClotheslineController {
     #if DEBUG
     var debugModel: ClotheslineModel { model }
     var debugPanel: NSPanel? { panel }
-    var debugIsListening: Bool { eventTap != nil || !moveMonitors.isEmpty }
-    var debugUsesEventTap: Bool { eventTap != nil }
-    /// 自测：假装鼠标移到了这里（不动用户的鼠标），option 表示按着 ⌥
-    func debugPointer(at point: CGPoint, option: Bool = false) { pointerMoved(to: point, option: option) }
+    var debugIsWatchingPointer: Bool { pointerTimer != nil }
+    /// 自测时不看真的鼠标，只认 debugPointer 给的位置
+    var debugIgnoresRealPointer = false
+    /// 自测：假装鼠标移到了这里（不动用户的鼠标），held 表示按着设置里选的键
+    func debugPointer(at point: CGPoint, held: Bool = false) { pointer(at: point, held: held) }
     func debugFinishRetract(pointer: CGPoint) {
         retractTimer?.invalidate()
         retractTimer = nil

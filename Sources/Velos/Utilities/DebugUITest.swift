@@ -1302,11 +1302,14 @@ enum DebugUITest {
         let model = controller.debugModel
         let pasteboard = NSPasteboard(name: .init("local.velos.selftest"))
         guard let screen = NSScreen.screens.first else { return check("晾衣绳：屏幕", false) }
+        // 不看真的鼠标（测的时候它可能在动），只认下面给的位置
+        controller.debugIgnoresRealPointer = true
+        defer { controller.debugIgnoresRealPointer = false }
         // 前面截图时绳子可能刚放下来给人看：先收起，从收着的状态开始测
         controller.hide()
         ScreenshotHistory.shared.clear()
         try? await Task.sleep(for: .milliseconds(400))
-        check("晾衣绳：开着晾衣绳就听鼠标（要接拖过来的图片）", controller.debugIsListening)
+        check("晾衣绳：开着「推到屏幕顶放下」就看着鼠标", controller.debugIsWatchingPointer)
 
         // 挂上 3 张
         for (i, size) in [(160, 100), (100, 160), (240, 120)].enumerated() {
@@ -1316,17 +1319,15 @@ enum DebugUITest {
             }
         }
         try? await Task.sleep(for: .milliseconds(400))
-        check("晾衣绳：挂上截图后照样在听", controller.debugIsListening)
 
-        check("晾衣绳：用事件分接听鼠标（鼠标在菜单栏、全屏 App 上也收得到）", controller.debugUsesEventTap)
         // 按住 ⌥ 把鼠标移到屏幕最上面：放下来；不按 ⌥ 不放下来
         let edge = CGRect(x: screen.frame.minX, y: screen.frame.maxY - 3, width: screen.frame.width, height: 3)
         let hot = CGPoint(x: edge.midX, y: edge.midY)
-        controller.debugPointer(at: hot, option: false)
+        controller.debugPointer(at: hot)
         check("晾衣绳：没按 ⌥ 移到最上面不会放下来", !controller.isRevealed)
-        controller.debugPointer(at: CGPoint(x: edge.midX, y: edge.minY - 40), option: true)
+        controller.debugPointer(at: CGPoint(x: edge.midX, y: edge.minY - 40), held: true)
         check("晾衣绳：按着 ⌥ 但没到最上面不会放下来", !controller.isRevealed)
-        controller.debugPointer(at: hot, option: true)
+        controller.debugPointer(at: hot, held: true)
         try? await Task.sleep(for: .milliseconds(700))
         guard controller.isRevealed, let panel = controller.debugPanel else { return check("晾衣绳：放下来", false) }
         check("晾衣绳：放下来，3 张都挂上了（最新的在右边）", model.items.count == 3 && panel.isVisible
@@ -1386,17 +1387,24 @@ enum DebugUITest {
         try? await Task.sleep(for: .milliseconds(500))
         check("晾衣绳：再按 ⌥F 收起", !controller.isRevealed && controller.debugPanel == nil)
 
-        // 关掉「按住 ⌥ 移到最上面时放下来」：快捷键照常
+        // 从屏幕中间按着键推到顶，看绳子放不放下来，再收起
+        func pushDrops() -> Bool {
+            controller.debugPointer(at: away)
+            controller.debugPointer(at: hot, held: true)
+            defer { controller.hide() }
+            return controller.isRevealed
+        }
+        // 关掉「推到屏幕顶放下」：完全不看鼠标，快捷键照常
         let prefs = Preferences.shared
         prefs.clotheslineHover = false
         try? await Task.sleep(for: .milliseconds(300))
-        check("晾衣绳：关掉后按 ⌥ 移到最上面不再放下来", { controller.debugPointer(at: hot, option: true); return !controller.isRevealed }())
+        check("晾衣绳：关掉后推到最上面不再放下来，也不看鼠标了", !pushDrops() && !controller.debugIsWatchingPointer)
         prefs.clotheslineHover = true
         try? await Task.sleep(for: .milliseconds(300))
-        check("晾衣绳：打开后按 ⌥ 移到最上面又能放下来", { controller.debugPointer(at: hot, option: true); let shown = controller.isRevealed; controller.hide(); return shown }())
+        check("晾衣绳：打开后推到最上面又能放下来", pushDrops())
         ScreenshotHistory.shared.clear()
         try? await Task.sleep(for: .milliseconds(400))
-        check("晾衣绳：截图清空后按 ⌥ 移到最上面照样放下来（空绳显示提示）", { controller.debugPointer(at: hot, option: true); let shown = controller.isRevealed; controller.hide(); return shown }())
+        check("晾衣绳：截图清空后推到最上面照样放下来（空绳显示提示）", pushDrops())
     }
 
     /// 一张小的测试图：杏色底、中间一块深色

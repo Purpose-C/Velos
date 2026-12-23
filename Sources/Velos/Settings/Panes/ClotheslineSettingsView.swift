@@ -8,8 +8,10 @@ struct ClotheslineSettingsView: View {
         SettingsPane {
             SettingsSection {
                 SwitchRow(title: "使用晾衣绳", isOn: $prefs.clotheslineEnabled)
-                SwitchRow(title: "⌥ + 推到屏幕顶放下", isOn: $prefs.clotheslineHover)
-                    .disabled(!prefs.clotheslineEnabled)
+                SettingsRow(title: "鼠标推到屏幕顶放下") {
+                    GlassSegmented(options: pushKeys, selection: pushKey, segmentWidth: 168 / 5)   // 和下面一行一样宽
+                }
+                .disabled(!prefs.clotheslineEnabled)
                 SettingsRow(title: "留住最近") {
                     GlassSegmented(options: ScreenshotHistory.keepChoices.map { ($0, "\($0) 张") },
                                   selection: $prefs.clotheslineKeep, segmentWidth: 56)
@@ -26,6 +28,19 @@ struct ClotheslineSettingsView: View {
                 tip("更多", "右键")
             }
         }
+    }
+
+    /// 推的时候按住哪个键；nil 是关
+    private var pushKeys: [(value: ClotheslineModifier?, title: String)] {
+        [(nil, "关")] + ClotheslineModifier.allCases.map { ($0, $0.symbol) }
+    }
+
+    private var pushKey: Binding<ClotheslineModifier?> {
+        Binding(get: { prefs.clotheslineHover ? prefs.clotheslineModifier : nil },
+                set: { key in
+                    if let key { prefs.clotheslineModifier = key }
+                    prefs.clotheslineHover = key != nil
+                })
     }
 
     /// 一条小技巧：右边是怎么做，用小标签显示
